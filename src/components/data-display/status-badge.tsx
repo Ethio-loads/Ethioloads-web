@@ -39,7 +39,7 @@ const statusColor: Record<string, BadgeColor> = {
 };
 
 function formatStatus(status: string) {
-  const text = status.replace(/_/g, " ");
+  const text = status.toLowerCase().replace(/_/g, " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 

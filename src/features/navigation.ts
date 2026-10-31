@@ -70,7 +70,7 @@ export const navGroups: NavGroup[] = [
         label: "Lanes",
         icon: Milestone,
         title: "Lanes",
-        roles: ADMIN_ONLY,
+        // roles: ADMIN_ONLY,
       },
     ],
   },

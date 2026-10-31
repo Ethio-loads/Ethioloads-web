@@ -19,7 +19,6 @@ export type TableTab<T> = {
 type FilterableTableProps<T> = {
   title: ReactNode;
   subtitle?: ReactNode;
-  /** Card header actions, e.g. a "New lane" button */
   actions?: ReactNode;
   rows: T[];
   columns: Column<T>[];
@@ -34,6 +33,12 @@ type FilterableTableProps<T> = {
   onRowClick?: (row: T) => void;
   /** Plural noun for the footer, e.g. "loads" */
   noun: string;
+  /** Show skeleton rows while data loads */
+  loading?: boolean;
+  /** Rendered inside the empty state (e.g. "Add the first one") */
+  emptyAction?: ReactNode;
+  /** Override the empty message shown when there are no rows at all */
+  emptyMessage?: string;
 };
 
 /** Card with search, status tabs, sortable table and pagination over in-memory rows. */
@@ -51,6 +56,9 @@ export function FilterableTable<T>({
   filters,
   onRowClick,
   noun,
+  loading,
+  emptyAction,
+  emptyMessage,
 }: FilterableTableProps<T>) {
   const [tab, setTab] = useState(tabs?.[0]?.value ?? "");
   const [search, setSearch] = useState("");
@@ -70,7 +78,6 @@ export function FilterableTable<T>({
   }, [rows, tabs, tab, search, filter, searchText]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
-  // Page size can change in Settings, and filters can shrink the list, while on a later page.
   const page = Math.min(requestedPage, pageCount);
   const pageRows = filtered.slice((page - 1) * pageSize, page * pageSize);
 
@@ -93,7 +100,12 @@ export function FilterableTable<T>({
                 value: t.value,
                 label: (
                   <span className={`whitespace-nowrap ${t.tone === "warning" ? "text-warning" : ""}`}>
-                    {t.label} ({rows.filter(t.match).length})
+                    {t.label}
+                    {t.value !== "all" && (
+                      <span className="ml-1 text-xs text-base-content/50">
+                        {rows.filter(t.match).length}
+                      </span>
+                    )}
                   </span>
                 ),
               }))}
@@ -109,17 +121,20 @@ export function FilterableTable<T>({
           columns={columns}
           rows={pageRows}
           getRowId={getRowId}
-          emptyMessage={`No ${noun} match`}
+          loading={loading}
+          emptyMessage={emptyMessage ?? `No ${noun} match`}
+          emptyAction={emptyAction}
           onRowClick={onRowClick}
         />
-        <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-base-content/60">
-          <span>
-            {filtered.length === 0
-              ? `No ${noun}`
-              : `Showing ${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, filtered.length)} of ${filtered.length} ${noun}`}
-          </span>
-          <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
-        </div>
+        {!loading && filtered.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-base-content/60">
+            <span>
+              Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filtered.length)} of{" "}
+              {filtered.length} {noun}
+            </span>
+            <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
+          </div>
+        )}
       </div>
     </Card>
   );
