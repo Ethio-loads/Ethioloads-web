@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { themeScript } from "@/features/preferences/theme-script";
@@ -19,12 +20,11 @@ export const metadata: Metadata = {
   description: "Ethio Load",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="en"
       data-theme="ethioload"
-      // The theme script changes data-theme before React hydrates.
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >

@@ -1,23 +1,51 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { login, register } from "./api";
-import { saveSession } from "./session";
-import type { AuthResponse } from "./types";
-
-function useAuthSuccess() {
-  const router = useRouter();
-  return (data: AuthResponse) => {
-    saveSession(data);
-    router.push("/dashboard");
-  };
-}
+import { login as loginApi, me as meApi, changePassword as changePasswordApi } from "./api";
+import { clearSession, saveSession } from "./session";
+import type { LoginInput } from "./schemas";
 
 export function useLogin() {
-  return useMutation({ mutationFn: login, onSuccess: useAuthSuccess() });
+  const router = useRouter();
+  return useMutation({
+    mutationFn: async (input: LoginInput) => {
+      const { token } = await loginApi(input);
+      // Persist token before /auth/me so the interceptor can attach it.
+      localStorage.setItem("ethio_load_token", token);
+      const user = await meApi();
+      return { token, user };
+    },
+    onSuccess: (data) => {
+      saveSession({ token: data.token, user: data.user });
+      router.push("/dashboard");
+    },
+    onError: () => {
+      clearSession();
+    },
+  });
 }
 
-export function useRegister() {
-  return useMutation({ mutationFn: register, onSuccess: useAuthSuccess() });
+/** Read the current user from /auth/me (authoritative; never trust localStorage role). */
+export function useMe() {
+  return useQuery({
+    queryKey: ["auth", "me"],
+    queryFn: meApi,
+    retry: false,
+    staleTime: 0,
+  });
+}
+
+export function useChangePassword() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: changePasswordApi,
+    onSuccess: () => {
+      // Force re-login with the new password. Simplest, safest.
+      clearSession();
+      queryClient.clear();
+      router.push("/");
+    },
+  });
 }
