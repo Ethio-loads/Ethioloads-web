@@ -1,8 +1,10 @@
-import type { Metadata } from "next";
+import { RequireAuth } from "@/components/auth/require-auth";
 import { AuditLogView } from "@/features/audit-log/components/audit-log-view";
 
-export const metadata: Metadata = { title: "Audit log" };
-
 export default function AuditLogPage() {
-  return <AuditLogView />;
+  return (
+    <RequireAuth roles={["admin"]}>
+      <AuditLogView />
+    </RequireAuth>
+  );
 }

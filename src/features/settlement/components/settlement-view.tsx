@@ -1,317 +1,319 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Landmark, Percent } from "lucide-react";
+import { Banknote, HandCoins } from "lucide-react";
 import type { Column } from "@/components/data-display/data-table";
-import { FilterableTable, type TableTab } from "@/components/data-display/filterable-table";
+import { FilterableTable } from "@/components/data-display/filterable-table";
 import { StatCard } from "@/components/data-display/stat-card";
 import { StatusBadge } from "@/components/data-display/status-badge";
 import { TwoLine } from "@/components/data-display/table-cells";
 import { useToast } from "@/components/feedback/toast";
-import { Tabs } from "@/components/layout/tabs";
 import { Button } from "@/components/ui/button";
-import { formatDateTime, formatETB, formatNumber } from "@/lib/format";
-import { PLATFORM_FEE_PERCENT } from "@/sample-data/operations";
-import {
-  brokerCharges as sampleCharges,
-  carrierPayouts as samplePayouts,
-  type BrokerCharge,
-  type CarrierPayout,
-  type Payment,
-} from "@/sample-data/settlement";
-import {
-  RecordPaymentModal,
-  type PaymentTarget,
-  type RecordedPayment,
-} from "./record-payment-modal";
+import { Modal } from "@/components/feedback/modal";
+import { FormField } from "@/components/ui/form-field";
+import { getErrorMessage } from "@/lib/api-client";
+import { formatETB, formatNumber } from "@/lib/format";
+import { useCharges, usePayouts, useRecordCharge, useRecordPayout } from "../hooks";
+import type { ChargeRow, PayMethod, PayoutRow, RecordPaymentInput } from "../types";
 
-const methodLabel = { bank: "Bank", telebirr: "telebirr", cash: "Cash" } as const;
+type PayoutTarget = { kind: "payout"; row: PayoutRow };
+type ChargeTarget = { kind: "charge"; row: ChargeRow };
+type PayTarget = PayoutTarget | ChargeTarget;
 
-function statusTabs<T extends Payment>(): TableTab<T>[] {
-  return [
-    { value: "all", label: "All", match: () => true },
-    { value: "unpaid", label: "Unpaid", match: (p) => p.status === "unpaid", tone: "warning" },
-    { value: "partial", label: "Partial", match: (p) => p.status === "partial" },
-    { value: "paid", label: "Paid", match: (p) => p.status === "paid" },
-  ];
-}
-
-const chargeTabs = statusTabs<BrokerCharge>();
-const payoutTabs = statusTabs<CarrierPayout>();
-
-function PaymentCell({ payment }: { payment: Payment }) {
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <StatusBadge status={payment.status} />
-      {payment.method && (
-        <span className="text-xs text-base-content/50">
-          {methodLabel[payment.method]} · {payment.reference}
-          {payment.paidAt && <> · {formatDateTime(payment.paidAt)}</>}
-        </span>
-      )}
-    </div>
-  );
-}
-
-function applyPayment<T extends Payment>(item: T, amount: number, total: number, payment: RecordedPayment): T {
-  const paidAmount = item.paidAmount + amount;
-  return {
-    ...item,
-    paidAmount,
-    status: paidAmount >= total ? "paid" : "partial",
-    method: payment.method,
-    reference: payment.reference,
-    paidAt: new Date().toISOString(),
-  };
-}
+const etb = (v: string | number) => Number(v);
 
 export function SettlementView() {
-  const { toast } = useToast();
-  const [view, setView] = useState<"charges" | "payouts">("charges");
-  const [charges, setCharges] = useState(sampleCharges);
-  const [payouts, setPayouts] = useState(samplePayouts);
-  const [target, setTarget] = useState<PaymentTarget | null>(null);
+  const payouts = usePayouts();
+  const charges = useCharges();
+  const [target, setTarget] = useState<PayTarget | null>(null);
 
-  function record(target: PaymentTarget, payment: RecordedPayment) {
-    if (target.direction === "received") {
-      setCharges((current) =>
-        current.map((c) => (c.id === target.id ? applyPayment(c, payment.amount, c.total, payment) : c)),
-      );
-    } else {
-      setPayouts((current) =>
-        current.map((p) => (p.id === target.id ? applyPayment(p, payment.amount, p.amount, payment) : p)),
-      );
-    }
-    toast(`Recorded ${formatETB(payment.amount)} — ${target.title}`, "success");
-    setTarget(null);
-  }
+  const payoutRows = payouts.data?.data ?? [];
+  const chargeRows = charges.data?.data ?? [];
 
-  const chargeColumns: Column<BrokerCharge>[] = [
-    {
-      key: "broker",
-      header: "Broker",
-      cell: (c) => <TwoLine primary={c.allocation.broker.name} secondary={c.allocation.broker.code} />,
-      sortValue: (c) => c.allocation.broker.name,
-    },
-    {
-      key: "allocation",
-      header: "Allocation",
-      cell: (c) => (
-        <TwoLine
-          primary={
-            <span className="font-mono text-xs">
-              {c.allocation.load.ref} → {c.trip.ref}
-            </span>
-          }
-          secondary={`${c.allocation.allocatedQ} q × ${formatETB(c.trip.ratePerQuintal)} · trip ${c.trip.status.replace("_", " ")}`}
-        />
-      ),
-    },
-    {
-      key: "costShare",
-      header: "Cost share",
-      className: "text-right tabular-nums",
-      cell: (c) => formatETB(c.allocation.costShare),
-      sortValue: (c) => c.allocation.costShare,
-    },
-    {
-      key: "fee",
-      header: "Platform fee",
-      className: "text-right tabular-nums",
-      cell: (c) => formatETB(c.allocation.platformFee),
-      sortValue: (c) => c.allocation.platformFee,
-    },
-    {
-      key: "total",
-      header: "Total due",
-      className: "text-right tabular-nums font-medium",
-      cell: (c) => (
-        <TwoLine
-          primary={formatETB(c.total)}
-          secondary={c.status === "partial" ? `${formatETB(c.total - c.paidAmount)} left` : undefined}
-        />
-      ),
-      sortValue: (c) => c.total,
-    },
-    {
-      key: "status",
-      header: "Payment",
-      cell: (c) => <PaymentCell payment={c} />,
-      sortValue: (c) => c.status,
-    },
-    {
-      key: "actions",
-      header: <span className="sr-only">Actions</span>,
-      className: "text-right",
-      cell: (c) =>
-        c.status !== "paid" && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              setTarget({
-                id: c.id,
-                title: `Charge to ${c.allocation.broker.name} for ${c.allocation.load.ref}`,
-                direction: "received",
-                outstanding: c.total - c.paidAmount,
-              })
-            }
-          >
-            Record
-          </Button>
-        ),
-    },
-  ];
+  const totalPayoutOutstanding = payoutRows.reduce(
+    (n, r) => n + etb(r.amount) - etb(r.paidAmount),
+    0,
+  );
+  const totalChargeOutstanding = chargeRows.reduce(
+    (n, r) => n + etb(r.costShare) + etb(r.platformFee) - etb(r.paidAmount),
+    0,
+  );
 
-  const payoutColumns: Column<CarrierPayout>[] = [
+  const payoutColumns: Column<PayoutRow>[] = [
     {
       key: "carrier",
       header: "Carrier",
-      cell: (p) => <TwoLine primary={p.trip.carrier.name} secondary={p.trip.carrier.code} />,
-      sortValue: (p) => p.trip.carrier.name,
+      cell: (r) => <TwoLine primary={r.trip.carrier.name} secondary={r.trip.carrier.phone} />,
+      sortValue: (r) => r.trip.carrier.name,
     },
     {
       key: "trip",
       header: "Trip",
-      cell: (p) => (
-        <TwoLine
-          primary={<span className="font-mono text-xs">{p.trip.ref}</span>}
-          secondary={`${p.trip.lane.originCity} → ${p.trip.lane.destinationCity}`}
-        />
-      ),
-      sortValue: (p) => p.trip.ref,
-    },
-    {
-      key: "carried",
-      header: "Carried",
-      className: "tabular-nums",
-      cell: (p) => (
-        <TwoLine
-          primary={<span className="font-normal">{p.trip.allocatedQ} q</span>}
-          secondary={`× ${formatETB(p.trip.ratePerQuintal)} · ${p.trip.allocations.length} loads`}
-        />
-      ),
-      sortValue: (p) => p.trip.allocatedQ,
-    },
-    {
-      key: "dispatched",
-      header: "Dispatched",
-      className: "text-base-content/60",
-      cell: (p) => (p.trip.dispatchedAt ? formatDateTime(p.trip.dispatchedAt) : "—"),
-      sortValue: (p) => p.trip.dispatchedAt,
+      className: "font-mono text-xs",
+      cell: (r) => r.trip.truckPlate,
     },
     {
       key: "amount",
-      header: "Payout",
-      className: "text-right tabular-nums font-medium",
-      cell: (p) => formatETB(p.amount),
-      sortValue: (p) => p.amount,
+      header: "Total",
+      className: "text-right tabular-nums",
+      cell: (r) => formatETB(etb(r.amount)),
+      sortValue: (r) => etb(r.amount),
+    },
+    {
+      key: "paid",
+      header: "Paid",
+      className: "text-right tabular-nums text-base-content/60",
+      cell: (r) => formatETB(etb(r.paidAmount)),
+      sortValue: (r) => etb(r.paidAmount),
     },
     {
       key: "status",
-      header: "Payment",
-      cell: (p) => <PaymentCell payment={p} />,
-      sortValue: (p) => p.status,
+      header: "Status",
+      cell: (r) => <StatusBadge status={r.status} />,
+      sortValue: (r) => r.status,
     },
     {
       key: "actions",
       header: <span className="sr-only">Actions</span>,
       className: "text-right",
-      cell: (p) =>
-        p.status !== "paid" && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() =>
-              setTarget({
-                id: p.id,
-                title: `Payout to ${p.trip.carrier.name} for ${p.trip.ref}`,
-                direction: "paid",
-                outstanding: p.amount - p.paidAmount,
-              })
-            }
-          >
-            Record
-          </Button>
-        ),
+      cell: (r) => (
+        <Button size="sm" variant="ghost" onClick={() => setTarget({ kind: "payout", row: r })}>
+          Record
+        </Button>
+      ),
     },
   ];
 
-  const receivable = charges.reduce((n, c) => n + c.total - c.paidAmount, 0);
-  const payable = payouts.reduce((n, p) => n + p.amount - p.paidAmount, 0);
-  const fees = charges.reduce((n, c) => n + c.allocation.platformFee, 0);
-  const collected = charges.reduce((n, c) => n + c.paidAmount, 0);
+  const chargeColumns: Column<ChargeRow>[] = [
+    {
+      key: "broker",
+      header: "Broker",
+      cell: (r) => <TwoLine primary={r.broker.name} secondary={r.broker.phone} />,
+      sortValue: (r) => r.broker.name,
+    },
+    {
+      key: "load",
+      header: "Load",
+      className: "font-mono text-xs",
+      cell: (r) => r.allocation.load.referenceNo,
+    },
+    {
+      key: "total",
+      header: "Total",
+      className: "text-right tabular-nums",
+      cell: (r) => formatETB(etb(r.costShare) + etb(r.platformFee)),
+      sortValue: (r) => etb(r.costShare) + etb(r.platformFee),
+    },
+    {
+      key: "paid",
+      header: "Paid",
+      className: "text-right tabular-nums text-base-content/60",
+      cell: (r) => formatETB(etb(r.paidAmount)),
+      sortValue: (r) => etb(r.paidAmount),
+    },
+    {
+      key: "status",
+      header: "Status",
+      cell: (r) => <StatusBadge status={r.status} />,
+      sortValue: (r) => r.status,
+    },
+    {
+      key: "actions",
+      header: <span className="sr-only">Actions</span>,
+      className: "text-right",
+      cell: (r) => (
+        <Button size="sm" variant="ghost" onClick={() => setTarget({ kind: "charge", row: r })}>
+          Record
+        </Button>
+      ),
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-5">
       <section aria-label="Summary" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
-          label="Receivable from brokers"
-          value={formatNumber(receivable)}
+          label="Carrier payouts owed"
+          value={formatNumber(totalPayoutOutstanding)}
           unit="ETB"
-          icon={<ArrowDownLeft className="size-5" aria-hidden />}
-          hint={`${charges.filter((c) => c.status !== "paid").length} open charges`}
+          icon={<HandCoins className="size-5" aria-hidden />}
+          hint={`${payoutRows.filter((r) => r.status !== "paid").length} unpaid or partial`}
         />
         <StatCard
-          label="Payable to carriers"
-          value={formatNumber(payable)}
+          label="Broker charges owed"
+          value={formatNumber(totalChargeOutstanding)}
           unit="ETB"
-          icon={<ArrowUpRight className="size-5" aria-hidden />}
-          hint={`${payouts.filter((p) => p.status !== "paid").length} dispatched trips unpaid`}
-        />
-        <StatCard
-          label="Platform fees"
-          value={formatNumber(fees)}
-          unit="ETB"
-          icon={<Percent className="size-5" aria-hidden />}
-          hint={`${PLATFORM_FEE_PERCENT}% of cost share on ${charges.length} allocations`}
-        />
-        <StatCard
-          label="Collected"
-          value={formatNumber(collected)}
-          unit="ETB"
-          icon={<Landmark className="size-5" aria-hidden />}
-          hint="Bank, telebirr and cash receipts"
+          icon={<Banknote className="size-5" aria-hidden />}
+          hint={`${chargeRows.filter((r) => r.status !== "paid").length} unpaid or partial`}
         />
       </section>
 
-      <Tabs
-        variant="segmented"
-        value={view}
-        onChange={(value) => setView(value as typeof view)}
-        tabs={[
-          { value: "charges", label: "Broker charges" },
-          { value: "payouts", label: "Carrier payouts" },
-        ]}
-      />
-
-      {view === "charges" ? (
-        <FilterableTable
-          title="Broker charges"
-          subtitle="One per allocation: the broker's cost share of the trip plus the platform fee."
-          rows={charges}
-          columns={chargeColumns}
-          getRowId={(c) => c.id}
-          searchText={(c) => [c.allocation.broker.name, c.allocation.load.ref, c.trip.ref, c.reference]}
-          searchPlaceholder="Search broker, load, trip, reference…"
-          tabs={chargeTabs}
-          noun="charges"
-        />
-      ) : (
-        <FilterableTable
-          title="Carrier payouts"
-          subtitle="One per trip, created at dispatch: quintals carried × the carrier's rate."
-          rows={payouts}
-          columns={payoutColumns}
-          getRowId={(p) => p.id}
-          searchText={(p) => [p.trip.carrier.name, p.trip.ref, p.reference]}
-          searchPlaceholder="Search carrier, trip, reference…"
-          tabs={payoutTabs}
-          noun="payouts"
-        />
+      {(payouts.isError || charges.isError) && (
+        <p role="alert" className="alert alert-error alert-soft">
+          {getErrorMessage(payouts.error ?? charges.error)}
+        </p>
       )}
 
-      <RecordPaymentModal target={target} onClose={() => setTarget(null)} onRecord={record} />
+      <div className="grid gap-5 xl:grid-cols-2">
+        <FilterableTable
+          title="Carrier payouts"
+          subtitle="Amount owed per trip. Created automatically from allocations."
+          rows={payoutRows}
+          columns={payoutColumns}
+          getRowId={(r) => r.id}
+          searchText={(r) => [r.trip.carrier.name, r.trip.truckPlate]}
+          searchPlaceholder="Search carrier or plate…"
+          noun="payouts"
+          loading={payouts.isLoading}
+          emptyMessage="No payouts yet"
+        />
+        <FilterableTable
+          title="Broker charges"
+          subtitle="Cost share + platform fee owed by brokers."
+          rows={chargeRows}
+          columns={chargeColumns}
+          getRowId={(r) => r.id}
+          searchText={(r) => [r.broker.name, r.allocation.load.referenceNo]}
+          searchPlaceholder="Search broker or load…"
+          noun="charges"
+          loading={charges.isLoading}
+          emptyMessage="No charges yet"
+        />
+      </div>
+
+      <RecordPaymentModal target={target} onClose={() => setTarget(null)} />
     </div>
+  );
+}
+
+function RecordPaymentModal({
+  target,
+  onClose,
+}: {
+  target: PayTarget | null;
+  onClose: () => void;
+}) {
+  const { toast } = useToast();
+  const recordPayout = useRecordPayout();
+  const recordCharge = useRecordCharge();
+  const [paidAmount, setPaidAmount] = useState<string>("");
+  const [method, setMethod] = useState<PayMethod>("telebirr");
+  const [clientError, setClientError] = useState<string>();
+
+  // Reset when modal opens
+  const total =
+    target?.kind === "payout"
+      ? Number(target.row.amount)
+      : target?.kind === "charge"
+        ? Number(target.row.costShare) + Number(target.row.platformFee)
+        : 0;
+  const alreadyPaid =
+    target?.kind === "payout"
+      ? Number(target.row.paidAmount)
+      : target?.kind === "charge"
+        ? Number(target.row.paidAmount)
+        : 0;
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setClientError(undefined);
+    if (!target) return;
+    const paid = Number(paidAmount);
+    if (!Number.isFinite(paid) || paid < 0) {
+      setClientError("Paid amount must be a positive number");
+      return;
+    }
+    if (paid > total) {
+      setClientError(`Paid amount exceeds total (${formatETB(total)})`);
+      return;
+    }
+    const input: RecordPaymentInput = { paidAmount: paid, method };
+    const mutation =
+      target.kind === "payout"
+        ? recordPayout.mutate({ id: target.row.id, input })
+        : recordCharge.mutate({ id: target.row.id, input });
+
+    // Use per-mutation callbacks via mutateAsync for a single submit handler.
+    const promise =
+      target.kind === "payout"
+        ? recordPayout.mutateAsync({ id: target.row.id, input })
+        : recordCharge.mutateAsync({ id: target.row.id, input });
+
+    promise
+      .then(() => {
+        toast("Payment recorded", "success");
+        setPaidAmount("");
+        onClose();
+      })
+      .catch((err) => toast(getErrorMessage(err), "error"));
+  }
+
+  return (
+    <Modal
+      open={target !== null}
+      onClose={onClose}
+      title={target ? "Record payment" : undefined}
+    >
+      {target && (
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+          <div className="rounded-field bg-base-200 p-3 text-sm">
+            <div className="flex justify-between">
+              <span className="text-base-content/60">Total</span>
+              <span className="font-medium">{formatETB(total)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-base-content/60">Already paid</span>
+              <span className="font-medium">{formatETB(alreadyPaid)}</span>
+            </div>
+            <div className="flex justify-between border-t border-base-300 mt-2 pt-2">
+              <span className="text-base-content/60">Remaining</span>
+              <span className="font-medium">{formatETB(total - alreadyPaid)}</span>
+            </div>
+          </div>
+
+          <FormField
+            id="paidAmount"
+            label="Paid amount (ETB)"
+            type="number"
+            min={0}
+            step="0.01"
+            value={paidAmount}
+            onChange={(e) => setPaidAmount(e.target.value)}
+            required
+          />
+
+          <label className="form-control">
+            <span className="label-text mb-1 font-medium">Method</span>
+            <select
+              className="select select-bordered"
+              value={method}
+              onChange={(e) => setMethod(e.target.value as PayMethod)}
+            >
+              <option value="telebirr">Telebirr</option>
+              <option value="bank">Bank</option>
+              <option value="cash">Cash</option>
+            </select>
+          </label>
+
+          {(clientError || recordPayout.isError || recordCharge.isError) && (
+            <p role="alert" className="alert alert-error alert-soft text-sm">
+              {clientError ??
+                getErrorMessage(recordPayout.error ?? recordCharge.error)}
+            </p>
+          )}
+
+          <div className="modal-action">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={recordPayout.isPending || recordCharge.isPending}>
+              {recordPayout.isPending || recordCharge.isPending
+                ? "Recording…"
+                : "Record payment"}
+            </Button>
+          </div>
+        </form>
+      )}
+    </Modal>
   );
 }
