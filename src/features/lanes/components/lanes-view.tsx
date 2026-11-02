@@ -4,165 +4,147 @@ import { useMemo, useState, type FormEvent } from "react";
 import { Milestone, Plus } from "lucide-react";
 import type { Column } from "@/components/data-display/data-table";
 import { FilterableTable, type TableTab } from "@/components/data-display/filterable-table";
-import { FillBar, RouteLabel } from "@/components/data-display/table-cells";
+import { RouteLabel } from "@/components/data-display/table-cells";
 import { Modal } from "@/components/feedback/modal";
 import { useToast } from "@/components/feedback/toast";
 import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Toggle } from "@/components/ui/toggle";
-import { formatETB } from "@/lib/format";
-import { lanes as sampleLanes, loads, trips, type Lane } from "@/sample-data/operations";
+import { getErrorMessage } from "@/lib/api-client";
+import { useLanes, useCreateLane } from "../hooks";
+import type { Lane, CreateLaneInput } from "../types";
 
-type LaneRow = Lane & {
-  openLoads: number;
-  loadingTrips: number;
-  allocatedQ: number;
-  capacityQ: number;
-  avgCarrierRate: number | null;
-  brokers: number;
-};
-
-const OPEN_LOAD = ["posted", "quoted", "booked"];
-const LOADING_TRIP = ["open", "filling", "full"];
-
-function withStats(lane: Lane): LaneRow {
-  const laneLoads = loads.filter((l) => l.lane.id === lane.id);
-  const laneTrips = trips.filter((t) => t.lane.id === lane.id);
-  const loading = laneTrips.filter((t) => LOADING_TRIP.includes(t.status));
-  const rated = laneTrips.filter((t) => t.status !== "cancelled");
-  return {
-    ...lane,
-    openLoads: laneLoads.filter((l) => OPEN_LOAD.includes(l.status)).length,
-    loadingTrips: loading.length,
-    allocatedQ: loading.reduce((n, t) => n + t.allocatedQ, 0),
-    capacityQ: loading.reduce((n, t) => n + t.capacityQ, 0),
-    avgCarrierRate: rated.length
-      ? Math.round(rated.reduce((n, t) => n + t.ratePerQuintal, 0) / rated.length)
-      : null,
-    brokers: new Set(laneLoads.flatMap((l) => l.quotes.map((q) => q.broker.code))).size,
-  };
-}
-
-const tabs: TableTab<LaneRow>[] = [
+const tabs: TableTab<Lane>[] = [
   { value: "all", label: "All", match: () => true },
   { value: "active", label: "Active", match: (l) => l.active },
   { value: "inactive", label: "Inactive", match: (l) => !l.active },
 ];
 
-const searchText = (l: LaneRow) => [l.originCity, l.destinationCity, l.corridor];
+const searchText = (l: Lane) => [l.originCity, l.destinationCity];
 
 export function LanesView() {
   const { toast } = useToast();
-  const [lanes, setLanes] = useState(sampleLanes);
+  const { data, isLoading, isError, error } = useLanes();
   const [adding, setAdding] = useState(false);
-  const rows = useMemo(() => lanes.map(withStats), [lanes]);
 
-  function setActive(id: string, active: boolean) {
-    const lane = lanes.find((l) => l.id === id)!;
-    setLanes((current) => current.map((l) => (l.id === id ? { ...l, active } : l)));
-    toast(
-      `${lane.originCity} → ${lane.destinationCity} ${active ? "activated" : "deactivated"}`,
-      active ? "success" : "info",
-    );
-  }
+  const lanes = data?.data ?? [];
 
-  const columns: Column<LaneRow>[] = [
-    {
-      key: "lane",
-      header: "Lane",
-      cell: (l) => (
-        <div className="font-medium">
-          <RouteLabel origin={l.originCity} destination={l.destinationCity} note={l.corridor} />
-        </div>
-      ),
-      sortValue: (l) => l.originCity,
-    },
-    {
-      key: "distance",
-      header: "Distance",
-      className: "tabular-nums",
-      cell: (l) => `${l.distanceKm} km`,
-      sortValue: (l) => l.distanceKm,
-    },
-    {
-      key: "openLoads",
-      header: "Open loads",
-      className: "tabular-nums",
-      cell: (l) => l.openLoads || "—",
-      sortValue: (l) => l.openLoads,
-    },
-    {
-      key: "brokers",
-      header: "Brokers quoting",
-      className: "tabular-nums",
-      cell: (l) => l.brokers || "—",
-      sortValue: (l) => l.brokers,
-    },
-    {
-      key: "capacity",
-      header: "Loading trips",
-      cell: (l) =>
-        l.loadingTrips ? (
-          <div>
-            <FillBar value={l.allocatedQ} max={l.capacityQ} label="Lane fill" />
-            <p className="mt-1 text-xs text-base-content/50">
-              {l.loadingTrips} trip{l.loadingTrips === 1 ? "" : "s"}
-            </p>
-          </div>
-        ) : (
-          <span className="text-xs text-base-content/50">No trips loading</span>
-        ),
-      sortValue: (l) => l.capacityQ - l.allocatedQ,
-    },
-    {
-      key: "rate",
-      header: "Avg carrier rate",
-      className: "text-right tabular-nums",
-      cell: (l) => (l.avgCarrierRate ? `${formatETB(l.avgCarrierRate)} / q` : "—"),
-      sortValue: (l) => l.avgCarrierRate,
-    },
-    {
-      key: "active",
-      header: "Active",
-      cell: (l) => (
-        <Toggle
-          aria-label={`${l.originCity} to ${l.destinationCity} active`}
-          checked={l.active}
-          onChange={(e) => setActive(l.id, e.target.checked)}
+  // NOTE: `active` toggle is UI-only for now — Batch 2 does not add a
+  // PATCH /lanes/:id endpoint. Toggling shows a toast; state persists only
+  // until refresh. Batches 3+ wire this to the backend.
+  const rows = useMemo(() => lanes, [lanes]);
+
+  // const columns: Column<Lane>[] = [
+  //   {
+  //     key: "lane",
+  //     header: "Lane",
+  //     cell: (l) => (
+  //       <div className="font-medium">
+  //         <RouteLabel origin={l.originCity} destination={l.destinationCity} />
+  //       </div>
+  //     ),
+  //     sortValue: (l) => l.originCity,
+  //   },
+  //   {
+  //     key: "active",
+  //     header: "Active",
+  //     cell: (l) => (
+  //       <Toggle
+  //         aria-label={`${l.originCity} to ${l.destinationCity} active`}
+  //         checked={l.active}
+  //         onChange={() =>
+  //           toast(
+  //             "Lane status is managed by admins in the next release",
+  //             "info",
+  //           )
+  //         }
+  //       />
+  //     ),
+  //   },
+  // ];
+
+const columns: Column<Lane>[] = [
+  {
+    key: "lane",
+    header: "Lane",
+    cell: (l) => (
+      <div className="font-medium">
+        <RouteLabel
+          origin={l.originCity}
+          destination={l.destinationCity}
+          note={l.corridor ?? undefined}
         />
-      ),
-    },
-  ];
+      </div>
+    ),
+    sortValue: (l) => l.originCity,
+  },
+  {
+    key: "distance",
+    header: "Distance",
+    className: "tabular-nums",
+    cell: (l) => (l.distanceKm != null ? `${l.distanceKm} km` : "—"),
+    sortValue: (l) => l.distanceKm ?? 0,
+  },
+  {
+    key: "active",
+    header: "Active",
+    cell: (l) => (
+      <Toggle
+        aria-label={`${l.originCity} to ${l.destinationCity} active`}
+        checked={l.active}
+        onChange={() => toast("Lane status is managed by admins in the next release", "info")}
+      />
+    ),
+  },
+];
 
   return (
     <div className="flex flex-col gap-5">
-      <FilterableTable
-        title="Lanes"
-        subtitle="Loads and trips are matched by lane. Inactive lanes accept no new loads or trips."
-        actions={
-          <Button size="sm" onClick={() => setAdding(true)}>
-            <Plus className="size-4" aria-hidden />
-            New lane
-          </Button>
-        }
-        rows={rows}
-        columns={columns}
-        getRowId={(l) => l.id}
-        searchText={searchText}
-        searchPlaceholder="Search city or corridor…"
-        tabs={tabs}
-        noun="lanes"
-      />
+      {isError && (
+        <p role="alert" className="alert alert-error alert-soft">
+          {getErrorMessage(error)}
+        </p>
+      )}
+
+      {isLoading ? (
+  <div className="card bg-base-100 p-8 text-center text-sm text-base-content/60">
+    Loading lanes…
+  </div>
+) : lanes.length === 0 ? (
+  <div className="card bg-base-100 p-8 text-center text-sm text-base-content/60">
+    No lanes yet — click <strong>New lane</strong> to add the first one.
+  </div>
+) : (
+ <FilterableTable
+  title="Lanes"
+  subtitle="Loads and trips are matched by lane. Inactive lanes accept no new loads or trips."
+  actions={
+    <Button size="sm" className="btn-primary" onClick={() => setAdding(true)} disabled={isLoading}>
+      <Plus className="size-4" aria-hidden />
+      New lane
+    </Button>
+  }
+  rows={rows}
+  columns={columns}
+  getRowId={(l) => l.id}
+  searchText={searchText}
+  searchPlaceholder="Search city…"
+  tabs={tabs}
+  noun="lanes"
+  loading={isLoading}
+  emptyAction={
+    <Button size="sm" className="btn-primary" onClick={() => setAdding(true)}>
+      <Plus className="size-4" aria-hidden />
+      Add your first lane
+    </Button>
+  }
+/>
+)}
 
       <NewLaneModal
         open={adding}
         existing={lanes}
         onClose={() => setAdding(false)}
-        onCreate={(lane) => {
-          setLanes((current) => [...current, lane]);
-          setAdding(false);
-          toast(`Lane ${lane.originCity} → ${lane.destinationCity} added`, "success");
-        }}
       />
     </div>
   );
@@ -172,25 +154,33 @@ type NewLaneModalProps = {
   open: boolean;
   existing: Lane[];
   onClose: () => void;
-  onCreate: (lane: Lane) => void;
 };
 
-function NewLaneModal({ open, existing, onClose, onCreate }: NewLaneModalProps) {
-  const [error, setError] = useState<string>();
+function NewLaneModal({ open, existing, onClose }: NewLaneModalProps) {
+  const { toast } = useToast();
+  const createLane = useCreateLane();
+  const [clientError, setClientError] = useState<string>();
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setClientError(undefined);
     const form = event.currentTarget;
     const data = new FormData(form);
-    const originCity = String(data.get("origin")).trim();
-    const destinationCity = String(data.get("destination")).trim();
-    const distanceKm = Number(data.get("distance"));
+    const originCity = String(data.get("origin") ?? "").trim();
+    const destinationCity = String(data.get("destination") ?? "").trim();
+    const distanceRaw = String(data.get("distance") ?? "").trim();
+    const distance = distanceRaw ? Number(distanceRaw) : null;
+    const corridorRaw = String(data.get("corridor") ?? "").trim();
+    const corridor = corridorRaw || null;   
 
-    if (originCity.toLowerCase() === destinationCity.toLowerCase()) {
-      setError("Origin and destination must differ");
+    if (!originCity || !destinationCity) {
+      setClientError("Both cities are required");
       return;
     }
-    // Mirrors the (origin_city, destination_city) unique constraint.
+    if (originCity.toLowerCase() === destinationCity.toLowerCase()) {
+      setClientError("Origin and destination must differ");
+      return;
+    }
     if (
       existing.some(
         (l) =>
@@ -198,19 +188,23 @@ function NewLaneModal({ open, existing, onClose, onCreate }: NewLaneModalProps) 
           l.destinationCity.toLowerCase() === destinationCity.toLowerCase(),
       )
     ) {
-      setError("This lane already exists");
+      setClientError("This lane already exists");
       return;
     }
 
-    setError(undefined);
-    form.reset();
-    onCreate({
-      id: `L${Date.now()}`,
-      originCity,
-      destinationCity,
-      distanceKm,
-      corridor: String(data.get("corridor")).trim() || "—",
-      active: true,
+    const input: CreateLaneInput = {
+  originCity,
+  destinationCity,
+  distanceKm: distanceRaw ? Number(distanceRaw) : undefined,
+  corridor: corridorRaw || null,
+  active: true,
+};
+    createLane.mutate(input, {
+      onSuccess: (lane) => {
+        toast(`Lane ${lane.originCity} → ${lane.destinationCity} added`, "success");
+        form.reset();
+        onClose();
+      },
     });
   }
 
@@ -226,16 +220,49 @@ function NewLaneModal({ open, existing, onClose, onCreate }: NewLaneModalProps) 
       }
     >
       <form id="new-lane" onSubmit={submit} className="grid gap-x-4 sm:grid-cols-2">
-        <FormField id="lane-origin" name="origin" label="Origin city" required placeholder="e.g. Djibouti Port" />
-        <FormField id="lane-destination" name="destination" label="Destination city" required placeholder="e.g. Addis Ababa" />
-        <FormField id="lane-distance" name="distance" label="Distance (km)" type="number" min={1} required />
-        <FormField id="lane-corridor" name="corridor" label="Corridor / route" placeholder="e.g. A1 via Galafi" />
-        {error && <p className="text-sm text-error sm:col-span-2">{error}</p>}
+        <FormField
+          id="lane-origin"
+          name="origin"
+          label="Origin city"
+          required
+          placeholder="e.g. Djibouti Port"
+        />
+        <FormField
+          id="lane-destination"
+          name="destination"
+          label="Destination city"
+          required
+          placeholder="e.g. Addis Ababa"
+        />
+
+        <FormField
+  id="lane-distance"
+  name="distance"
+  label="Distance (km)"
+  type="number"
+  min={1}
+  placeholder="e.g. 910"
+/>
+<FormField
+  id="lane-corridor"
+  name="corridor"
+  label="Corridor / route"
+  placeholder="e.g. A1 via Galafi"
+/>
+
+        {(clientError || createLane.isError) && (
+          <p role="alert" className="text-sm text-error sm:col-span-2">
+            {clientError ?? getErrorMessage(createLane.error)}
+          </p>
+        )}
+
         <div className="modal-action sm:col-span-2">
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose} disabled={createLane.isPending}>
             Cancel
           </Button>
-          <Button type="submit">Add lane</Button>
+          <Button type="submit" disabled={createLane.isPending}>
+            {createLane.isPending ? "Adding…" : "Add lane"}
+          </Button>
         </div>
       </form>
     </Modal>

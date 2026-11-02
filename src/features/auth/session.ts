@@ -2,7 +2,7 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import { TOKEN_KEY } from "@/lib/api-client";
-import type { AuthResponse, User } from "./types";
+import type { AuthResponse, User, UserRole } from "./types";
 
 const USER_KEY = "ethio_load_user";
 const SESSION_EVENT = "ethio-load-session";
@@ -17,6 +17,22 @@ export function clearSession() {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
   window.dispatchEvent(new Event(SESSION_EVENT));
+}
+
+export function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function getStoredUser(): User | null {
+  if (typeof window === "undefined") return null;
+  const raw = localStorage.getItem(USER_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as User;
+  } catch {
+    return null;
+  }
 }
 
 function subscribe(onChange: () => void) {
@@ -43,4 +59,17 @@ export function useCurrentUser(): User | null {
       return null;
     }
   }, [raw]);
+}
+
+/** True only during client render — false during SSR/hydration. Use to gate redirects. */
+export function useIsClient(): boolean {
+  return useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
+}
+
+export function hasRole(user: User | null, ...roles: UserRole[]): boolean {
+  return !!user && roles.includes(user.role);
 }

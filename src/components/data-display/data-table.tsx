@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Spinner } from "@/components/ui/spinner";
 import { usePreferences } from "@/features/preferences/preferences";
 import { EmptyState } from "./empty-state";
 
@@ -23,6 +22,8 @@ type DataTableProps<T> = {
   getRowId: (row: T) => string | number;
   loading?: boolean;
   emptyMessage?: string;
+  /** Optional CTA rendered inside the empty state */
+  emptyAction?: ReactNode;
   onRowClick?: (row: T) => void;
 };
 
@@ -32,6 +33,7 @@ export function DataTable<T>({
   getRowId,
   loading = false,
   emptyMessage = "No records found",
+  emptyAction,
   onRowClick,
 }: DataTableProps<T>) {
   const [sort, setSort] = useState<SortState>(null);
@@ -61,67 +63,100 @@ export function DataTable<T>({
     );
   }
 
-  if (loading) {
+  const cellPad = tableDensity === "compact" ? "py-2" : "py-3.5";
+
+  // ── Empty state (no table chrome, just the card body) ─────────
+  if (!loading && rows.length === 0) {
     return (
-      <div className="flex justify-center py-12">
-        <Spinner />
+      <div className="rounded-box border border-base-300/60 bg-base-100">
+        <EmptyState title={emptyMessage} action={emptyAction} />
       </div>
     );
   }
 
-  if (rows.length === 0) {
-    return <EmptyState title={emptyMessage} />;
-  }
-
   return (
-    <div className="overflow-x-auto">
-      <table
-        className={`table [&_th]:font-medium [&_th]:text-base-content/50 ${
-          tableDensity === "compact" ? "table-sm" : ""
-        }`}
-      >
-        <thead>
-          <tr>
-            {columns.map((column) => (
-              <th
-                key={column.key}
-                className={column.className}
-                aria-sort={
-                  sort?.key === column.key
-                    ? sort.direction === "asc"
-                      ? "ascending"
-                      : "descending"
-                    : undefined
-                }
-              >
-                {column.sortValue ? (
-                  <button type="button" onClick={() => toggleSort(column.key)}>
-                    {column.header}
-                    {sort?.key === column.key && (sort.direction === "asc" ? " ▲" : " ▼")}
-                  </button>
-                ) : (
-                  column.header
-                )}
-              </th>
-            ))}
+    <div className="overflow-x-auto rounded-box border border-base-300/60 bg-base-100">
+      <table className="table">
+        <thead className="sticky top-0 z-10 bg-base-100/95 backdrop-blur supports-[backdrop-filter]:bg-base-100/75">
+          <tr className="border-b border-base-300/60">
+            {columns.map((col) => {
+              const sortable = Boolean(col.sortValue);
+              const active = sort?.key === col.key;
+              return (
+                <th
+                  key={col.key}
+                  aria-sort={
+                    !sortable
+                      ? undefined
+                      : active
+                        ? sort?.direction === "asc"
+                          ? "ascending"
+                          : "descending"
+                        : "none"
+                  }
+                  className={[
+                    "text-xs font-medium uppercase tracking-wide text-base-content/50",
+                    sortable && "cursor-pointer select-none hover:text-base-content/80",
+                    active && "text-base-content/80",
+                    col.className,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                  onClick={sortable ? () => toggleSort(col.key) : undefined}
+                >
+                  <span className="inline-flex items-center gap-1">
+                    {col.header}
+                    {sortable && (
+                      <span
+                        aria-hidden
+                        className={[
+                          "text-[10px] transition-opacity",
+                          active ? "opacity-100" : "opacity-0",
+                        ].join(" ")}
+                      >
+                        {sort?.direction === "asc" ? "▲" : "▼"}
+                      </span>
+                    )}
+                  </span>
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
-          {sortedRows.map((row) => (
-            <tr
-              key={getRowId(row)}
-              className={onRowClick ? "cursor-pointer hover:bg-base-200" : undefined}
-              onClick={onRowClick ? () => onRowClick(row) : undefined}
-            >
-              {columns.map((column) => (
-                <td key={column.key} className={column.className}>
-                  {column.cell
-                    ? column.cell(row)
-                    : String((row as Record<string, unknown>)[column.key] ?? "")}
-                </td>
+          {loading
+            ? Array.from({ length: 5 }).map((_, i) => (
+                <tr key={`skeleton-${i}`} className="border-b border-base-300/40 last:border-0">
+                  {columns.map((col) => (
+                    <td key={col.key} className={cellPad}>
+                      <div className="skeleton h-4 w-full rounded" />
+                    </td>
+                  ))}
+                </tr>
+              ))
+            : sortedRows.map((row) => (
+                <tr
+                  key={getRowId(row)}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  className={[
+                    "border-b border-base-300/40 last:border-0 transition-colors",
+                    onRowClick && "cursor-pointer hover:bg-base-200/40",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  {columns.map((col) => (
+                    <td
+                      key={col.key}
+                      className={[cellPad, col.className].filter(Boolean).join(" ")}
+                    >
+                      {col.cell
+                        ? col.cell(row)
+                        : ((row as Record<string, unknown>)[col.key] as React.ReactNode)}
+                    </td>
+                  ))}
+                </tr>
               ))}
-            </tr>
-          ))}
         </tbody>
       </table>
     </div>
