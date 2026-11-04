@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { FileWarning, MessageCircle, Route, Star, Truck, Wallet } from "lucide-react";
+import { MessageCircle, ShieldCheck, Star, Truck } from "lucide-react";
 import type { Column } from "@/components/data-display/data-table";
 import { FilterableTable, type TableTab } from "@/components/data-display/filterable-table";
 import { StatCard } from "@/components/data-display/stat-card";
@@ -10,30 +10,21 @@ import { TwoLine } from "@/components/data-display/table-cells";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
 import { useToast } from "@/components/feedback/toast";
 import { Button } from "@/components/ui/button";
-import { formatETB, formatNumber } from "@/lib/format";
-import { trips } from "@/sample-data/operations";
-import { carriers as sampleCarriers, type Carrier, type CarrierStatus } from "@/sample-data/parties";
-import { carrierPayouts } from "@/sample-data/settlement";
+import { getErrorMessage } from "@/lib/api-client";
+import { formatDate } from "@/lib/format";
+import { useCarriers, useSetCarrierStatus } from "../hooks";
+import type { CarrierRow, CarrierStatus } from "../types";
 
-type CarrierRow = Carrier & {
-  trips: number;
-  activeTrips: number;
-  owed: number;
-};
+type PendingChange = { carrier: CarrierRow; next: CarrierStatus };
 
-const ACTIVE_TRIP = ["open", "filling", "full", "dispatched", "in_transit"];
+const tabs: TableTab<CarrierRow>[] = [
+  { value: "all", label: "All", match: () => true },
+  { value: "active", label: "Active", match: (c) => c.status === "active" },
+  { value: "inactive", label: "Inactive", match: (c) => c.status === "inactive" },
+  { value: "blacklisted", label: "Blacklisted", match: (c) => c.status === "blacklisted" },
+];
 
-function withStats(carrier: Carrier): CarrierRow {
-  const own = trips.filter((t) => t.carrier.code === carrier.code);
-  return {
-    ...carrier,
-    trips: own.filter((t) => t.status !== "cancelled").length,
-    activeTrips: own.filter((t) => ACTIVE_TRIP.includes(t.status)).length,
-    owed: carrierPayouts
-      .filter((p) => p.trip.carrier.code === carrier.code)
-      .reduce((n, p) => n + p.amount - p.paidAmount, 0),
-  };
-}
+const searchText = (c: CarrierRow) => [c.user.name, c.user.phone, ...c.equipmentTypes];
 
 function Rating({ value }: { value: number | null }) {
   if (value === null) return <span className="text-base-content/50">—</span>;
@@ -50,82 +41,51 @@ function Rating({ value }: { value: number | null }) {
   );
 }
 
-const tabs: TableTab<CarrierRow>[] = [
-  { value: "all", label: "All", match: () => true },
-  { value: "verify", label: "Needs verification", match: (c) => Boolean(c.pendingDocument), tone: "warning" },
-  { value: "active", label: "Active", match: (c) => c.status === "active" },
-  { value: "inactive", label: "Inactive", match: (c) => c.status === "inactive" },
-  { value: "blacklisted", label: "Blacklisted", match: (c) => c.status === "blacklisted" },
-];
-
-const searchText = (c: CarrierRow) => [c.name, c.code, c.phone, ...c.trucks, ...c.equipmentTypes];
-
-type StatusChange = { carrier: CarrierRow; next: CarrierStatus };
-
 export function CarriersView() {
   const { toast } = useToast();
-  const [carriers, setCarriers] = useState(sampleCarriers);
-  const [change, setChange] = useState<StatusChange | null>(null);
-  const rows = useMemo(() => carriers.map(withStats), [carriers]);
+  const { data, isLoading, isError, error } = useCarriers({ take: 100 });
+  const setStatus = useSetCarrierStatus();
+  const [change, setChange] = useState<PendingChange | null>(null);
 
-  function update(code: string, patch: Partial<Carrier>) {
-    setCarriers((current) => current.map((c) => (c.code === code ? { ...c, ...patch } : c)));
-  }
+  const rows = data?.data ?? [];
 
-  function verify(carrier: CarrierRow) {
-    update(carrier.code, { pendingDocument: undefined });
-    toast(`${carrier.pendingDocument} verified for ${carrier.name}`, "success");
-  }
-
-  function confirmChange() {
+  function confirm() {
     if (!change) return;
-    update(change.carrier.code, { status: change.next });
-    toast(`${change.carrier.name} is now ${change.next}`, change.next === "active" ? "success" : "info");
-    setChange(null);
+    setStatus.mutate(
+      { userId: change.carrier.userId, status: change.next },
+      {
+        onSuccess: () => {
+          toast(`${change.carrier.user.name} is now ${change.next}`, change.next === "active" ? "success" : "info");
+          setChange(null);
+        },
+        onError: (err) => toast(getErrorMessage(err), "error"),
+      },
+    );
   }
 
   const columns: Column<CarrierRow>[] = [
     {
       key: "name",
       header: "Carrier",
-      cell: (c) => <TwoLine primary={c.name} secondary={`${c.code} · ${c.phone}`} />,
-      sortValue: (c) => c.name,
+      cell: (c) => <TwoLine primary={c.user.name} secondary={c.user.phone} />,
+      sortValue: (c) => c.user.name,
     },
     {
-      key: "fleet",
-      header: "Fleet",
-      cell: (c) => (
-        <div>
-          <p className="font-mono text-xs">{c.trucks.join(", ")}</p>
-          <p className="text-xs text-base-content/50">{c.equipmentTypes.join(" · ")}</p>
-        </div>
-      ),
-      sortValue: (c) => c.trucks.length,
+      key: "equipment",
+      header: "Equipment",
+      cell: (c) =>
+        c.equipmentTypes.length ? (
+          <span className="text-xs">{c.equipmentTypes.join(" · ")}</span>
+        ) : (
+          <span className="text-xs text-base-content/50">—</span>
+        ),
+      sortValue: (c) => c.equipmentTypes.length,
     },
     {
       key: "rating",
       header: "Rating",
-      cell: (c) => <Rating value={c.rating} />,
-      sortValue: (c) => c.rating,
-    },
-    {
-      key: "trips",
-      header: "Trips",
-      className: "tabular-nums",
-      cell: (c) => (
-        <TwoLine
-          primary={<span className="font-normal">{c.trips}</span>}
-          secondary={c.activeTrips ? `${c.activeTrips} active` : undefined}
-        />
-      ),
-      sortValue: (c) => c.trips,
-    },
-    {
-      key: "owed",
-      header: "Payout due",
-      className: "text-right tabular-nums",
-      cell: (c) => (c.owed ? formatETB(c.owed) : "—"),
-      sortValue: (c) => c.owed,
+      cell: (c) => <Rating value={c.reputationRating} />,
+      sortValue: (c) => c.reputationRating ?? 0,
     },
     {
       key: "whatsapp",
@@ -134,24 +94,30 @@ export function CarriersView() {
         c.whatsappFallback ? (
           <MessageCircle className="size-4 text-success" aria-label="WhatsApp fallback on" />
         ) : (
-          <span className="text-base-content/50">Off</span>
+          <span className="text-xs text-base-content/50">Off</span>
         ),
+    },
+    {
+      key: "verified",
+      header: "Phone",
+      cell: (c) =>
+        c.otpVerified ? (
+          <ShieldCheck className="size-4 text-success" aria-label="Verified" />
+        ) : (
+          <span className="text-xs text-warning">Unverified</span>
+        ),
+    },
+    {
+      key: "joined",
+      header: "Joined",
+      className: "text-base-content/60",
+      cell: (c) => formatDate(c.user.createdAt),
+      sortValue: (c) => c.user.createdAt,
     },
     {
       key: "status",
       header: "Status",
-      cell: (c) => (
-        <div className="flex max-w-56 flex-col items-start gap-1">
-          <StatusBadge status={c.status} />
-          {c.pendingDocument && (
-            <span className="flex items-start gap-1 text-xs text-warning">
-              <FileWarning className="mt-0.5 size-3 shrink-0" aria-hidden />
-              {c.pendingDocument}
-            </span>
-          )}
-          {c.note && <span className="text-xs text-base-content/50">{c.note}</span>}
-        </div>
-      ),
+      cell: (c) => <StatusBadge status={c.status} />,
       sortValue: (c) => c.status,
     },
     {
@@ -160,11 +126,6 @@ export function CarriersView() {
       className: "text-right",
       cell: (c) => (
         <div className="flex justify-end gap-1">
-          {c.pendingDocument && (
-            <Button size="sm" onClick={() => verify(c)}>
-              Verify
-            </Button>
-          )}
           {c.status === "active" ? (
             <Button size="sm" variant="ghost" onClick={() => setChange({ carrier: c, next: "blacklisted" })}>
               Blacklist
@@ -184,56 +145,49 @@ export function CarriersView() {
 
   return (
     <div className="flex flex-col gap-5">
+      {isError && (
+        <p role="alert" className="alert alert-error alert-soft">
+          {getErrorMessage(error)}
+        </p>
+      )}
+
       <section aria-label="Summary" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
           label="Active carriers"
           value={active.length}
           icon={<Truck className="size-5" aria-hidden />}
-          hint={`${active.reduce((n, c) => n + c.trucks.length, 0)} trucks · ${rows.length - active.length} inactive or blacklisted`}
+          hint={`${rows.length - active.length} inactive or blacklisted`}
         />
         <StatCard
-          label="Documents to verify"
-          value={rows.filter((c) => c.pendingDocument).length}
-          icon={<FileWarning className="size-5" aria-hidden />}
-          hint="Permits, libre and insurance uploads"
-        />
-        <StatCard
-          label="Trips running"
-          value={rows.reduce((n, c) => n + c.activeTrips, 0)}
-          icon={<Route className="size-5" aria-hidden />}
-          hint={`Avg rating ${(
-            active.reduce((n, c) => n + (c.rating ?? 0), 0) / active.length
-          ).toFixed(1)} across active carriers`}
-        />
-        <StatCard
-          label="Payouts due"
-          value={formatNumber(rows.reduce((n, c) => n + c.owed, 0))}
-          unit="ETB"
-          icon={<Wallet className="size-5" aria-hidden />}
-          hint="Created at dispatch, paid once per trip"
+          label="Total fleet"
+          value={rows.length}
+          icon={<ShieldCheck className="size-5" aria-hidden />}
+          hint={`${active.filter((c) => c.otpVerified).length} with verified phone`}
         />
       </section>
 
       <FilterableTable
         title="Carriers"
-        subtitle="Carriers post trips from the mobile app. Verify documents before their trips can be dispatched."
+        subtitle="Carriers post trips. Verify phone and blacklist only with cause."
         rows={rows}
         columns={columns}
-        getRowId={(c) => c.code}
+        getRowId={(c) => c.userId}
         searchText={searchText}
-        searchPlaceholder="Search name, plate, equipment…"
+        searchPlaceholder="Search name, phone, equipment…"
         tabs={tabs}
         noun="carriers"
+        loading={isLoading}
+        emptyMessage="No carriers yet"
       />
 
       <ConfirmDialog
         open={change !== null}
         onClose={() => setChange(null)}
-        onConfirm={confirmChange}
-        title={change && `${blacklisting ? "Blacklist" : "Reactivate"} ${change.carrier.name}?`}
+        onConfirm={confirm}
+        title={change && `${blacklisting ? "Blacklist" : "Reactivate"} ${change.carrier.user.name}?`}
         message={
           blacklisting
-            ? "Open trips without allocations are cancelled and the carrier can no longer post trips. Trips already loaded must be resolved first."
+            ? "The carrier can no longer post trips or be dispatched to. Existing trips must be resolved first."
             : "The carrier can post trips again."
         }
         confirmLabel={blacklisting ? "Blacklist" : "Reactivate"}
