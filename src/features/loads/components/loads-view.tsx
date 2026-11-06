@@ -1,21 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, PackageCheck, PackageOpen, TriangleAlert, Truck } from "lucide-react";
+import { Clock, PackageCheck, PackageOpen, Truck } from "lucide-react";
 import type { Column } from "@/components/data-display/data-table";
 import { FilterableTable, type TableTab } from "@/components/data-display/filterable-table";
 import { StatCard } from "@/components/data-display/stat-card";
 import { StatusBadge } from "@/components/data-display/status-badge";
 import { RouteLabel, TwoLine } from "@/components/data-display/table-cells";
 import { Select } from "@/components/ui/select";
+import { useLanes } from "@/features/lanes/hooks";
+import { getErrorMessage } from "@/lib/api-client";
 import { formatDate, formatETB, formatQ } from "@/lib/format";
-import { lanes, loads, type Load, type LoadStatus } from "@/sample-data/operations";
+import { useLoads } from "../hooks";
+import type { Load, LoadStatus } from "../types";
 import { LoadDetail } from "./load-detail";
 
 const inStatus =
   (...statuses: LoadStatus[]) =>
-  (load: Load) =>
-    statuses.includes(load.status);
+    (load: Load) =>
+      statuses.includes(load.status);
+
+const weight = (loads: Load[]) => loads.reduce((n, l) => n + Number(l.weightQuintal), 0);
 
 const tabs: TableTab<Load>[] = [
   { value: "all", label: "All", match: () => true },
@@ -25,21 +30,22 @@ const tabs: TableTab<Load>[] = [
   { value: "moving", label: "On the road", match: inStatus("dispatched", "picked_up", "in_transit") },
   { value: "delivered", label: "Delivered", match: inStatus("delivered", "pod_received", "invoiced", "settled") },
   { value: "closed", label: "Cancelled", match: inStatus("cancelled", "rejected") },
-  { value: "exceptions", label: "Exceptions", match: (l) => Boolean(l.exception), tone: "warning" },
 ];
 
 const columns: Column<Load>[] = [
   {
     key: "ref",
     header: "Load",
-    cell: (l) => <TwoLine primary={<span className="font-mono text-xs">{l.ref}</span>} secondary={formatDate(l.postedAt)} />,
-    sortValue: (l) => l.ref,
+    cell: (l) => (
+      <TwoLine primary={<span className="font-mono text-xs">{l.referenceNo}</span>} secondary={formatDate(l.createdAt)} />
+    ),
+    sortValue: (l) => l.referenceNo,
   },
   {
     key: "shipper",
     header: "Shipper",
-    cell: (l) => <TwoLine primary={l.shipper.name} secondary={l.shipper.code} />,
-    sortValue: (l) => l.shipper.name,
+    cell: (l) => (l.shipper ? <TwoLine primary={l.shipper.name} secondary={l.shipper.phone} /> : "—"),
+    sortValue: (l) => l.shipper?.name,
   },
   {
     key: "lane",
@@ -51,21 +57,21 @@ const columns: Column<Load>[] = [
     header: "Cargo",
     cell: (l) => (
       <div>
-        <p>{l.cargo}</p>
-        <span className="badge badge-ghost badge-sm mt-1">{formatQ(l.weightQ)}</span>
+        <p>{l.cargoDescription}</p>
+        <span className="badge badge-ghost badge-sm mt-1">{formatQ(Number(l.weightQuintal))}</span>
       </div>
     ),
-    sortValue: (l) => l.weightQ,
+    sortValue: (l) => Number(l.weightQuintal),
   },
   {
     key: "broker",
     header: "Broker",
     cell: (l) =>
       l.broker ? (
-        <TwoLine primary={<span className="font-normal">{l.broker.name}</span>} secondary={l.broker.code} />
+        <TwoLine primary={<span className="font-normal">{l.broker.name}</span>} secondary={l.broker.phone} />
       ) : (
         <span className="text-xs text-base-content/50">
-          {l.quotes.length === 0 ? "No quotes yet" : `${l.quotes.length} quotes · best ${formatETB(Math.min(...l.quotes.map((q) => q.amount)))}`}
+          {l.quoteCount ? `${l.quoteCount} quotes` : "No quotes yet"}
         </span>
       ),
   },
@@ -73,77 +79,77 @@ const columns: Column<Load>[] = [
     key: "sellRate",
     header: "Sell rate",
     className: "text-right tabular-nums",
-    cell: (l) => (l.sellRate ? formatETB(l.sellRate) : "—"),
-    sortValue: (l) => l.sellRate,
+    cell: (l) => (l.sellRate ? formatETB(Number(l.sellRate)) : "—"),
+    sortValue: (l) => (l.sellRate ? Number(l.sellRate) : null),
   },
   {
     key: "trip",
     header: "Trip",
     cell: (l) =>
-      l.tripRef ? (
-        <span className="font-mono text-xs font-medium text-primary">{l.tripRef}</span>
+      l.trip?.truckPlate ? (
+        <span className="font-mono text-xs font-medium text-primary">{l.trip.truckPlate}</span>
       ) : (
         <span className="text-xs text-base-content/50">—</span>
       ),
-    sortValue: (l) => l.tripRef,
+    sortValue: (l) => l.trip?.truckPlate,
   },
   {
     key: "status",
     header: "Status",
-    cell: (l) => (
-      <div className="flex flex-col items-start gap-1">
-        <StatusBadge status={l.status} />
-        {l.exception && (
-          <span className="flex max-w-48 items-start gap-1 text-xs text-warning">
-            <TriangleAlert className="mt-0.5 size-3 shrink-0" aria-hidden />
-            {l.exception}
-          </span>
-        )}
-      </div>
-    ),
+    cell: (l) => <StatusBadge status={l.status} />,
     sortValue: (l) => l.status,
   },
 ];
 
 const searchText = (l: Load) => [
-  l.ref,
-  l.shipper.name,
+  l.referenceNo,
+  l.shipper?.name,
   l.broker?.name,
   l.lane.originCity,
   l.lane.destinationCity,
-  l.cargo,
-  l.tripRef,
+  l.cargoDescription,
+  l.trip?.truckPlate,
 ];
 
-const count = (match: (l: Load) => boolean) => loads.filter(match).length;
-
 export function LoadsView() {
+  const { data, isLoading, isError, error } = useLoads();
+  const lanes = useLanes();
   const [laneId, setLaneId] = useState("");
-  const [selected, setSelected] = useState<Load | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
+  const loads = data?.data ?? [];
+  const count = (match: (l: Load) => boolean) => loads.filter(match).length;
   const openQ = loads.filter(inStatus("posted", "quoted"));
+  const booked = loads.filter(inStatus("booked"));
   const moving = loads.filter(inStatus("dispatched", "picked_up", "in_transit"));
+  const unquoted = openQ.filter((l) => !l.quoteCount).length;
 
   return (
     <div className="flex flex-col gap-5">
+      {isError && (
+        <p role="alert" className="alert alert-error alert-soft">
+          {getErrorMessage(error)}
+        </p>
+      )}
+
       <section aria-label="Summary" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
           label="Open for quotes"
           value={openQ.length}
           icon={<PackageOpen className="size-5" aria-hidden />}
-          hint={`${openQ.reduce((n, l) => n + l.quotes.length, 0)} quotes from brokers · ${count(inStatus("posted"))} without any`}
+          hint={`${unquoted} without any quote`}
         />
         <StatCard
           label="Booked, awaiting trip"
-          value={count(inStatus("booked"))}
+          value={booked.length}
           icon={<Clock className="size-5" aria-hidden />}
-          hint={`${formatQ(loads.filter(inStatus("booked")).reduce((n, l) => n + l.weightQ, 0))} to consolidate`}
+          hint={`${formatQ(weight(booked))} to consolidate`}
         />
         <StatCard
           label="On the road"
           value={moving.length}
           icon={<Truck className="size-5" aria-hidden />}
-          hint={`${formatQ(moving.reduce((n, l) => n + l.weightQ, 0))} moving · ${count(inStatus("allocated"))} allocated next`}
+          hint={`${formatQ(weight(moving))} moving · ${count(inStatus("allocated"))} allocated next`}
         />
         <StatCard
           label="Delivered"
@@ -155,7 +161,11 @@ export function LoadsView() {
 
       <FilterableTable
         title="All loads"
-        subtitle="Click a load to see its quotes and status history"
+        subtitle={
+          data && data.total > loads.length
+            ? `Showing the newest ${loads.length} of ${data.total} loads`
+            : "Click a load to see its status history"
+        }
         rows={loads}
         columns={columns}
         getRowId={(l) => l.id}
@@ -170,17 +180,19 @@ export function LoadsView() {
             value={laneId}
             onChange={(e) => setLaneId(e.target.value)}
             placeholder="All lanes"
-            options={lanes.map((lane) => ({
+            options={(lanes.data?.data ?? []).map((lane) => ({
               value: lane.id,
               label: `${lane.originCity} → ${lane.destinationCity}`,
             }))}
           />
         }
-        onRowClick={setSelected}
+        onRowClick={(l) => setSelectedId(l.id)}
         noun="loads"
+        loading={isLoading}
+        emptyMessage={loads.length === 0 ? "No loads posted yet" : undefined}
       />
 
-      <LoadDetail load={selected} onClose={() => setSelected(null)} />
+      <LoadDetail loadId={selectedId} onClose={() => setSelectedId(null)} />
     </div>
   );
 }
