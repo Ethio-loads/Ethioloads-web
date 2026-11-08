@@ -63,40 +63,40 @@ export function LanesView() {
   //   },
   // ];
 
-const columns: Column<Lane>[] = [
-  {
-    key: "lane",
-    header: "Lane",
-    cell: (l) => (
-      <div className="font-medium">
-        <RouteLabel
-          origin={l.originCity}
-          destination={l.destinationCity}
-          note={l.corridor ?? undefined}
+  const columns: Column<Lane>[] = [
+    {
+      key: "lane",
+      header: "Lane",
+      cell: (l) => (
+        <div className="font-medium">
+          <RouteLabel
+            origin={l.originCity}
+            destination={l.destinationCity}
+            note={l.corridor ?? undefined}
+          />
+        </div>
+      ),
+      sortValue: (l) => l.originCity,
+    },
+    {
+      key: "distance",
+      header: "Distance",
+      className: "tabular-nums",
+      cell: (l) => (l.distanceKm != null ? `${l.distanceKm} km` : "—"),
+      sortValue: (l) => l.distanceKm ?? 0,
+    },
+    {
+      key: "active",
+      header: "Active",
+      cell: (l) => (
+        <Toggle
+          aria-label={`${l.originCity} to ${l.destinationCity} active`}
+          checked={l.active}
+          onChange={() => toast("Lane status is managed by admins in the next release", "info")}
         />
-      </div>
-    ),
-    sortValue: (l) => l.originCity,
-  },
-  {
-    key: "distance",
-    header: "Distance",
-    className: "tabular-nums",
-    cell: (l) => (l.distanceKm != null ? `${l.distanceKm} km` : "—"),
-    sortValue: (l) => l.distanceKm ?? 0,
-  },
-  {
-    key: "active",
-    header: "Active",
-    cell: (l) => (
-      <Toggle
-        aria-label={`${l.originCity} to ${l.destinationCity} active`}
-        checked={l.active}
-        onChange={() => toast("Lane status is managed by admins in the next release", "info")}
-      />
-    ),
-  },
-];
+      ),
+    },
+  ];
 
   return (
     <div className="flex flex-col gap-5">
@@ -107,39 +107,40 @@ const columns: Column<Lane>[] = [
       )}
 
       {isLoading ? (
-  <div className="card bg-base-100 p-8 text-center text-sm text-base-content/60">
-    Loading lanes…
-  </div>
-) : lanes.length === 0 ? (
-  <div className="card bg-base-100 p-8 text-center text-sm text-base-content/60">
-    No lanes yet — click <strong>New lane</strong> to add the first one.
-  </div>
-) : (
- <FilterableTable
-  title="Lanes"
-  subtitle="Loads and trips are matched by lane. Inactive lanes accept no new loads or trips."
-  actions={
-    <Button size="sm" className="btn-primary" onClick={() => setAdding(true)} disabled={isLoading}>
-      <Plus className="size-4" aria-hidden />
-      New lane
-    </Button>
-  }
-  rows={rows}
-  columns={columns}
-  getRowId={(l) => l.id}
-  searchText={searchText}
-  searchPlaceholder="Search city…"
-  tabs={tabs}
-  noun="lanes"
-  loading={isLoading}
-  emptyAction={
-    <Button size="sm" className="btn-primary" onClick={() => setAdding(true)}>
-      <Plus className="size-4" aria-hidden />
-      Add your first lane
-    </Button>
-  }
-/>
-)}
+        <div className="card bg-base-100 p-8 text-center text-sm text-base-content/60">
+          Loading lanes…
+        </div>
+      ) : lanes.length === 0 ? (
+        <div className="card bg-base-100 p-8 text-center text-sm text-base-content/60">
+          No lanes yet — click <strong>New lane</strong> to add the first one.
+        </div>
+      ) : (
+        <FilterableTable
+          title="Lanes"
+          subtitle="Loads and trips are matched by lane. Inactive lanes accept no new loads or trips."
+          actions={
+            <Button size="sm" className="btn-primary" onClick={() => setAdding(true)} disabled={isLoading}>
+              <Plus className="size-4" aria-hidden />
+              New lane
+            </Button>
+          }
+
+          rows={rows}
+          columns={columns}
+          getRowId={(l) => l.id}
+          searchText={searchText}
+          searchPlaceholder="Search city…"
+          tabs={tabs}
+          noun="lanes"
+          loading={isLoading}
+          emptyAction={
+            <Button size="sm" className="btn-primary" onClick={() => setAdding(true)}>
+              <Plus className="size-4" aria-hidden />
+              Add your first lane
+            </Button>
+          }
+        />
+      )}
 
       <NewLaneModal
         open={adding}
@@ -171,7 +172,7 @@ function NewLaneModal({ open, existing, onClose }: NewLaneModalProps) {
     const distanceRaw = String(data.get("distance") ?? "").trim();
     const distance = distanceRaw ? Number(distanceRaw) : null;
     const corridorRaw = String(data.get("corridor") ?? "").trim();
-    const corridor = corridorRaw || null;   
+    const corridor = corridorRaw || null;
 
     if (!originCity || !destinationCity) {
       setClientError("Both cities are required");
@@ -193,12 +194,12 @@ function NewLaneModal({ open, existing, onClose }: NewLaneModalProps) {
     }
 
     const input: CreateLaneInput = {
-  originCity,
-  destinationCity,
-  distanceKm: distanceRaw ? Number(distanceRaw) : undefined,
-  corridor: corridorRaw || null,
-  active: true,
-};
+      originCity,
+      destinationCity,
+      distanceKm: distanceRaw ? Number(distanceRaw) : undefined,
+      corridor: corridorRaw || null,
+      active: true,
+    };
     createLane.mutate(input, {
       onSuccess: (lane) => {
         toast(`Lane ${lane.originCity} → ${lane.destinationCity} added`, "success");
@@ -236,19 +237,19 @@ function NewLaneModal({ open, existing, onClose }: NewLaneModalProps) {
         />
 
         <FormField
-  id="lane-distance"
-  name="distance"
-  label="Distance (km)"
-  type="number"
-  min={1}
-  placeholder="e.g. 910"
-/>
-<FormField
-  id="lane-corridor"
-  name="corridor"
-  label="Corridor / route"
-  placeholder="e.g. A1 via Galafi"
-/>
+          id="lane-distance"
+          name="distance"
+          label="Distance (km)"
+          type="number"
+          min={1}
+          placeholder="e.g. 910"
+        />
+        <FormField
+          id="lane-corridor"
+          name="corridor"
+          label="Corridor / route"
+          placeholder="e.g. A1 via Galafi"
+        />
 
         {(clientError || createLane.isError) && (
           <p role="alert" className="text-sm text-error sm:col-span-2">

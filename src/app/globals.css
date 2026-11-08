@@ -17,15 +17,18 @@
 
   /* Brand */
   --color-primary: #004643;
-  --color-primary-content: #f0ede5;
-  --color-secondary: #f0ede5;
+  /* --color-primary-content: #f0ede5; */
+  --color-primary-content: #F3F6F4;
+  /* --color-secondary: #f0ede5; */
+  --color-secondary: #F3F6F4;
   --color-secondary-content: #004643;
   --color-accent: #cfe3d8;
   --color-accent-content: #004643;
 
   /* Surfaces: cards (100), page (200), muted panels and borders (300) */
   --color-base-100: #ffffff;
-  --color-base-200: #f0ede5;
+  /* --color-base-200: #f0ede5; */
+  --color-base-200: #EEEEEE;
   --color-base-300: #e4e6df;
   --color-base-content: #1f2a27;
 

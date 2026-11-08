@@ -1,7 +1,8 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { getLoad, listLoads } from "./api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createLoad, getLoad, listLoads, listShipperOptions } from "./api";
+import type { CreateLoadInput } from "./types";
 
 const LOADS_KEY = ["loads"] as const;
 
@@ -18,5 +19,25 @@ export function useLoad(id: string | null) {
     queryKey: [...LOADS_KEY, id],
     queryFn: () => getLoad(id!),
     enabled: id !== null,
+  });
+}
+
+export function useCreateLoad() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateLoadInput) => createLoad(input),
+    onSuccess: () => {
+      // Refresh the list so the new load appears immediately.
+      queryClient.invalidateQueries({ queryKey: LOADS_KEY });
+    },
+  });
+}
+
+/** Only admins can list shippers; pass enabled=false for everyone else. */
+export function useShipperOptions(enabled: boolean) {
+  return useQuery({
+    queryKey: ["shipper-options"],
+    queryFn: listShipperOptions,
+    enabled,
   });
 }

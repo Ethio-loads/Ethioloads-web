@@ -1,19 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, PackageCheck, PackageOpen, Truck } from "lucide-react";
+import { Clock, PackageCheck, PackageOpen, Plus, Truck } from "lucide-react";
 import type { Column } from "@/components/data-display/data-table";
 import { FilterableTable, type TableTab } from "@/components/data-display/filterable-table";
 import { StatCard } from "@/components/data-display/stat-card";
 import { StatusBadge } from "@/components/data-display/status-badge";
 import { RouteLabel, TwoLine } from "@/components/data-display/table-cells";
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
+import { useCurrentUser } from "@/features/auth/session";
 import { useLanes } from "@/features/lanes/hooks";
 import { getErrorMessage } from "@/lib/api-client";
 import { formatDate, formatETB, formatQ } from "@/lib/format";
 import { useLoads } from "../hooks";
 import type { Load, LoadStatus } from "../types";
 import { LoadDetail } from "./load-detail";
+import { NewLoadModal } from "./new-load-modal";
+
+// Roles that can post a load from the web (backend also allows agent and
+// dispatcher, but only admins can list shippers to post for).
+const CAN_POST_LOAD = new Set(["admin", "shipper"]);
 
 const inStatus =
   (...statuses: LoadStatus[]) =>
@@ -116,6 +123,9 @@ export function LoadsView() {
   const lanes = useLanes();
   const [laneId, setLaneId] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [posting, setPosting] = useState(false);
+  const user = useCurrentUser();
+  const canPost = user !== null && CAN_POST_LOAD.has(user.role);
 
   const loads = data?.data ?? [];
   const count = (match: (l: Load) => boolean) => loads.filter(match).length;
@@ -166,6 +176,14 @@ export function LoadsView() {
             ? `Showing the newest ${loads.length} of ${data.total} loads`
             : "Click a load to see its status history"
         }
+        actions={
+          canPost && (
+            <Button size="sm" onClick={() => setPosting(true)}>
+              <Plus className="size-4" aria-hidden />
+              New load
+            </Button>
+          )
+        }
         rows={loads}
         columns={columns}
         getRowId={(l) => l.id}
@@ -193,6 +211,7 @@ export function LoadsView() {
       />
 
       <LoadDetail loadId={selectedId} onClose={() => setSelectedId(null)} />
+      {canPost && user && <NewLoadModal open={posting} onClose={() => setPosting(false)} user={user} />}
     </div>
   );
 }
