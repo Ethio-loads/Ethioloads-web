@@ -154,7 +154,7 @@ export function Sidebar() {
               Ethio Load
             </span>
             {!expanded && (
-              <span className="hidden text-[10px] font-bold tracking-widest md:inline">ETHIO</span>
+              <span className="hidden text-[10px] font-bold tracking-widest md:inline">E-LOAD</span>
             )}
           </Link>
 

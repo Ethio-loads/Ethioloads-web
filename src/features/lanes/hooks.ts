@@ -1,8 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createLane, listLanes } from "./api";
-import type { CreateLaneInput } from "./types";
+import { createLane, listLanes, setLaneActive, updateLane } from "./api";
+import type { CreateLaneInput, UpdateLaneInput } from "./types";
 
 const LANES_KEY = ["lanes"] as const;
 
@@ -13,13 +13,27 @@ export function useLanes() {
   });
 }
 
-export function useCreateLane() {
+// Every lane change refreshes the list so the row updates immediately.
+function useLaneMutation<TArgs, TResult>(mutationFn: (args: TArgs) => Promise<TResult>) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: CreateLaneInput) => createLane(input),
-    onSuccess: () => {
-      // Refresh the list so the new row appears immediately.
-      queryClient.invalidateQueries({ queryKey: LANES_KEY });
-    },
+    mutationFn,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: LANES_KEY }),
   });
+}
+
+export function useCreateLane() {
+  return useLaneMutation((input: CreateLaneInput) => createLane(input));
+}
+
+export function useUpdateLane() {
+  return useLaneMutation(({ id, input }: { id: string; input: UpdateLaneInput }) =>
+    updateLane(id, input),
+  );
+}
+
+export function useSetLaneActive() {
+  return useLaneMutation(({ id, active }: { id: string; active: boolean }) =>
+    setLaneActive(id, active),
+  );
 }
