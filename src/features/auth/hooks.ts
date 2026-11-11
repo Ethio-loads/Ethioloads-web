@@ -2,9 +2,11 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { login as loginApi, me as meApi, changePassword as changePasswordApi } from "./api";
+import { registerBroker as registerBrokerApi,verifyBrokerOtp as verifyBrokerOtpApi, login as loginApi, me as meApi, changePassword as changePasswordApi } from "./api";
 import { clearSession, saveSession } from "./session";
 import type { LoginInput } from "./schemas";
+
+
 
 export function useLogin() {
   const router = useRouter();
@@ -23,6 +25,18 @@ export function useLogin() {
     onError: () => {
       clearSession();
     },
+  });
+}
+
+export function useRegisterBroker() {
+  return useMutation({
+    mutationFn: registerBrokerApi,
+  });
+}
+
+export function useVerifyBrokerOtp() {
+  return useMutation({
+    mutationFn: verifyBrokerOtpApi,
   });
 }
 

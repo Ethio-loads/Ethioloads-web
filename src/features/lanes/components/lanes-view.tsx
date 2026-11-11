@@ -1,18 +1,18 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
-import { Milestone, Plus } from "lucide-react";
+import { useState } from "react";
+import { Pencil, Plus } from "lucide-react";
 import type { Column } from "@/components/data-display/data-table";
 import { FilterableTable, type TableTab } from "@/components/data-display/filterable-table";
 import { RouteLabel } from "@/components/data-display/table-cells";
-import { Modal } from "@/components/feedback/modal";
+import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
 import { useToast } from "@/components/feedback/toast";
 import { Button } from "@/components/ui/button";
-import { FormField } from "@/components/ui/form-field";
 import { Toggle } from "@/components/ui/toggle";
 import { getErrorMessage } from "@/lib/api-client";
-import { useLanes, useCreateLane } from "../hooks";
-import type { Lane, CreateLaneInput } from "../types";
+import { useLanes, useSetLaneActive } from "../hooks";
+import type { Lane } from "../types";
+import { LaneFormModal } from "./lane-form-modal";
 
 const tabs: TableTab<Lane>[] = [
   { value: "all", label: "All", match: () => true },
@@ -20,48 +20,47 @@ const tabs: TableTab<Lane>[] = [
   { value: "inactive", label: "Inactive", match: (l) => !l.active },
 ];
 
-const searchText = (l: Lane) => [l.originCity, l.destinationCity];
+const searchText = (l: Lane) => [l.originCity, l.destinationCity, l.corridor];
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const laneName = (l: Lane) => `${l.originCity} → ${l.destinationCity}`;
 
 export function LanesView() {
   const { toast } = useToast();
   const { data, isLoading, isError, error } = useLanes();
-  const [adding, setAdding] = useState(false);
+  const setActive = useSetLaneActive();
+  // null = closed, "new" = create, a Lane = edit that lane
+  const [form, setForm] = useState<Lane | "new" | null>(null);
+  const [deactivating, setDeactivating] = useState<Lane | null>(null);
 
   const lanes = data?.data ?? [];
 
-  // NOTE: `active` toggle is UI-only for now — Batch 2 does not add a
-  // PATCH /lanes/:id endpoint. Toggling shows a toast; state persists only
-  // until refresh. Batches 3+ wire this to the backend.
-  const rows = useMemo(() => lanes, [lanes]);
-
-  // const columns: Column<Lane>[] = [
-  //   {
-  //     key: "lane",
-  //     header: "Lane",
-  //     cell: (l) => (
-  //       <div className="font-medium">
-  //         <RouteLabel origin={l.originCity} destination={l.destinationCity} />
-  //       </div>
-  //     ),
-  //     sortValue: (l) => l.originCity,
-  //   },
-  //   {
-  //     key: "active",
-  //     header: "Active",
-  //     cell: (l) => (
-  //       <Toggle
-  //         aria-label={`${l.originCity} to ${l.destinationCity} active`}
-  //         checked={l.active}
-  //         onChange={() =>
-  //           toast(
-  //             "Lane status is managed by admins in the next release",
-  //             "info",
-  //           )
-  //         }
-  //       />
-  //     ),
-  //   },
-  // ];
+  function changeActive(lane: Lane, active: boolean) {
+    setActive.mutate(
+      { id: lane.id, active },
+      {
+        onSuccess: ({ stillRunning }) => {
+          setDeactivating(null);
+          if (active) {
+            toast(`${laneName(lane)} is active again`, "success");
+            return;
+          }
+          const running = stillRunning.openLoads + stillRunning.activeTrips;
+          toast(
+            running > 0
+              ? `${laneName(lane)} deactivated. ${plural(stillRunning.openLoads, "open load")} and ` +
+                  `${plural(stillRunning.activeTrips, "active trip")} carry on.`
+              : `${laneName(lane)} deactivated`,
+            "success",
+          );
+        },
+        onError: (err) => {
+          setDeactivating(null);
+          toast(getErrorMessage(err), "error");
+        },
+      },
+    );
+  }
 
   const columns: Column<Lane>[] = [
     {
@@ -142,10 +141,32 @@ export function LanesView() {
         />
       )}
 
-      <NewLaneModal
-        open={adding}
+      <LaneFormModal
+        open={form !== null}
+        lane={form === "new" ? null : form}
         existing={lanes}
-        onClose={() => setAdding(false)}
+        onClose={() => setForm(null)}
+      />
+
+      <ConfirmDialog
+        open={deactivating !== null}
+        onClose={() => setDeactivating(null)}
+        onConfirm={() => deactivating && changeActive(deactivating, false)}
+        loading={setActive.isPending}
+        danger
+        confirmLabel="Deactivate"
+        title={deactivating && `Deactivate ${laneName(deactivating)}?`}
+        message={
+          <div className="flex flex-col gap-2 text-sm">
+            <p>No new loads or trips can be posted on this lane. You can turn it back on at any time.</p>
+            {deactivating && deactivating.loadCount + deactivating.tripCount > 0 && (
+              <p className="text-base-content/70">
+                Loads and trips already on it are not affected. Its history ({plural(deactivating.loadCount, "load")},{" "}
+                {plural(deactivating.tripCount, "trip")}) stays visible.
+              </p>
+            )}
+          </div>
+        }
       />
     </div>
   );

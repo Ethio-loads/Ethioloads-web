@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { BadgeCheck, Briefcase, FileText, Handshake, Wallet } from "lucide-react";
+import { useState } from "react";
+import { BadgeCheck, Briefcase, Building2, Home, Phone } from "lucide-react";
 import type { Column } from "@/components/data-display/data-table";
 import { FilterableTable, type TableTab } from "@/components/data-display/filterable-table";
 import { StatCard } from "@/components/data-display/stat-card";
@@ -10,69 +10,37 @@ import { TwoLine } from "@/components/data-display/table-cells";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
 import { useToast } from "@/components/feedback/toast";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatETB, formatNumber } from "@/lib/format";
-import { loads } from "@/sample-data/operations";
-import { brokers as sampleBrokers, type Broker, type BrokerStatus } from "@/sample-data/parties";
-import { brokerCharges } from "@/sample-data/settlement";
+import { getErrorMessage } from "@/lib/api-client";
+import { formatDate } from "@/lib/format";
+import {
+  useBrokers,
+  useApproveBroker,
+  useSuspendBroker,
+  useReactivateBroker,
+} from "../hooks";
+import type { BrokerRow, BrokerStatus } from "../types";
 
-type BrokerRow = Broker & {
-  loadsWon: number;
-  openQuotes: number;
-  /** accepted ÷ decided quotes, null when nothing decided yet */
-  winRate: number | null;
-  outstanding: number;
-};
+type ActionKind = "approve" | "suspend" | "reactivate";
 
-function withStats(broker: Broker): BrokerRow {
-  const quotes = loads.flatMap((l) => l.quotes).filter((q) => q.broker.code === broker.code);
-  const accepted = quotes.filter((q) => q.status === "accepted").length;
-  const decided = quotes.filter((q) => q.status === "accepted" || q.status === "rejected").length;
-  return {
-    ...broker,
-    loadsWon: accepted,
-    openQuotes: quotes.filter((q) => q.status === "offered" || q.status === "countered").length,
-    winRate: decided ? Math.round((accepted / decided) * 100) : null,
-    outstanding: brokerCharges
-      .filter((c) => c.allocation.broker.code === broker.code)
-      .reduce((n, c) => n + c.total - c.paidAmount, 0),
-  };
-}
-
-type ActionKind = "approve" | "reject" | "suspend" | "reactivate";
-
-const actions: Record<
-  ActionKind,
-  { label: string; done: string; next: BrokerStatus | null; danger: boolean; message: string }
-> = {
+const actionCopy: Record<ActionKind, { label: string; done: string; danger: boolean; message: string }> = {
   approve: {
     label: "Approve",
     done: "approved",
-    next: "active",
     danger: false,
-    message: "The broker can quote on loads in their lanes and allocate won loads to trips.",
-  },
-  reject: {
-    label: "Reject",
-    done: "rejected",
-    // Rejected sign-ups are removed.
-    next: null,
-    danger: true,
-    message: "The sign-up is declined and the broker is notified by SMS.",
+    message: "The broker can now quote on loads and allocate won loads to trips.",
   },
   suspend: {
     label: "Suspend",
     done: "suspended",
-    next: "suspended",
     danger: true,
     message:
-      "Open quotes are withdrawn and the broker can no longer quote or allocate. Existing allocations stay in place.",
+      "The broker's login is disabled, open quotes are withdrawn, and they can no longer allocate. Existing allocations stay in place.",
   },
   reactivate: {
     label: "Reactivate",
     done: "reactivated",
-    next: "active",
     danger: false,
-    message: "The broker can quote and allocate again.",
+    message: "The broker can log in again and quote/allocate.",
   },
 };
 
@@ -85,90 +53,86 @@ const tabs: TableTab<BrokerRow>[] = [
   { value: "suspended", label: "Suspended", match: (b) => b.status === "suspended" },
 ];
 
-const searchText = (b: BrokerRow) => [b.name, b.code, b.phone];
+const searchText = (b: BrokerRow) => [b.user.name, b.user.phone];
 
 export function BrokersView() {
   const { toast } = useToast();
-  const [brokers, setBrokers] = useState(sampleBrokers);
+  const { data, isLoading, isError, error } = useBrokers({ take: 100 });
+  const approve = useApproveBroker();
+  const suspend = useSuspendBroker();
+  const reactivate = useReactivateBroker();
   const [pending, setPending] = useState<PendingAction | null>(null);
-  const rows = useMemo(() => brokers.map(withStats), [brokers]);
+
+  const rows = data?.data ?? [];
 
   function confirm() {
     if (!pending) return;
     const { broker, kind } = pending;
-    const { next, done } = actions[kind];
-    setBrokers((current) =>
-      next === null
-        ? current.filter((b) => b.code !== broker.code)
-        : current.map((b) =>
-            b.code === broker.code
-              ? { ...b, status: next, approvedBy: b.approvedBy ?? "Samuel Girma" }
-              : b,
-          ),
-    );
-    toast(`${broker.name} ${done}`, next === "active" ? "success" : "info");
-    setPending(null);
+    const mut = kind === "approve" ? approve : kind === "suspend" ? suspend : reactivate;
+    mut.mutate(broker.userId, {
+      onSuccess: () => {
+        toast(`${broker.user.name} ${actionCopy[kind].done}`, kind === "suspend" ? "info" : "success");
+        setPending(null);
+      },
+      onError: (err) => {
+        toast(getErrorMessage(err), "error");
+      },
+    });
   }
 
   const columns: Column<BrokerRow>[] = [
     {
       key: "name",
       header: "Broker",
-      cell: (b) => <TwoLine primary={b.name} secondary={`${b.code} · ${b.phone}`} />,
-      sortValue: (b) => b.name,
+      cell: (b) => (
+        <TwoLine
+          primary={b.user.name}
+          secondary={
+            <span className="inline-flex items-center gap-1">
+              <Phone className="size-3" aria-hidden />
+              {b.user.phone}
+            </span>
+          }
+        />
+      ),
+      sortValue: (b) => b.user.name,
     },
     {
       key: "base",
       header: "Works from",
       className: "capitalize",
-      cell: (b) => b.base ?? "—",
-    },
-    {
-      key: "documents",
-      header: "Documents",
-      cell: (b) => (
-        <span className="flex items-center gap-1 text-xs text-base-content/70">
-          <FileText className="size-3.5" aria-hidden />
-          {b.documents.join(", ")}
-        </span>
-      ),
-    },
-    {
-      key: "loadsWon",
-      header: "Loads won",
-      className: "tabular-nums",
-      cell: (b) => (
-        <TwoLine
-          primary={<span className="font-normal">{b.loadsWon}</span>}
-          secondary={b.winRate === null ? "No decided quotes" : `${b.winRate}% win rate`}
-        />
-      ),
-      sortValue: (b) => b.loadsWon,
-    },
-    {
-      key: "openQuotes",
-      header: "Open quotes",
-      className: "tabular-nums",
-      cell: (b) => b.openQuotes || "—",
-      sortValue: (b) => b.openQuotes,
-    },
-    {
-      key: "outstanding",
-      header: "Owes platform",
-      className: "text-right tabular-nums",
       cell: (b) =>
-        b.outstanding ? <span className="text-warning">{formatETB(b.outstanding)}</span> : "—",
-      sortValue: (b) => b.outstanding,
+        b.base ? (
+          <span className="inline-flex items-center gap-1">
+            {b.base === "office" ? <Building2 className="size-3" aria-hidden /> : <Home className="size-3" aria-hidden />}
+            {b.base}
+          </span>
+        ) : (
+          <span className="text-base-content/50">—</span>
+        ),
+      sortValue: (b) => b.base ?? "",
+    },
+    {
+      key: "phoneVerified",
+      header: "Phone",
+      cell: (b) =>
+        b.otpVerified ? (
+          <BadgeCheck className="size-4 text-success" aria-label="Verified" />
+        ) : (
+          <span className="text-xs text-warning">Unverified</span>
+        ),
+    },
+    {
+      key: "joined",
+      header: "Joined",
+      className: "text-base-content/60",
+      cell: (b) => formatDate(b.user.createdAt),
+      sortValue: (b) => b.user.createdAt,
     },
     {
       key: "status",
       header: "Status",
-      cell: (b) => (
-        <TwoLine
-          primary={<StatusBadge status={b.status} />}
-          secondary={`Joined ${formatDate(b.joinedAt)}`}
-        />
-      ),
+      cell: (b) => <StatusBadge status={b.status} />,
       sortValue: (b) => b.status,
     },
     {
@@ -178,14 +142,9 @@ export function BrokersView() {
       cell: (b) => (
         <div className="flex justify-end gap-1">
           {b.status === "pending" && (
-            <>
-              <Button size="sm" onClick={() => setPending({ broker: b, kind: "approve" })}>
-                Approve
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setPending({ broker: b, kind: "reject" })}>
-                Reject
-              </Button>
-            </>
+            <Button size="sm" onClick={() => setPending({ broker: b, kind: "approve" })}>
+              Approve
+            </Button>
           )}
           {b.status === "active" && (
             <Button size="sm" variant="ghost" onClick={() => setPending({ broker: b, kind: "suspend" })}>
@@ -203,59 +162,53 @@ export function BrokersView() {
   ];
 
   const active = rows.filter((b) => b.status === "active");
-  const owed = rows.reduce((n, b) => n + b.outstanding, 0);
-  const action = pending && actions[pending.kind];
+  const pendingCount = rows.filter((b) => b.status === "pending").length;
 
   return (
     <div className="flex flex-col gap-5">
+      {isError && (
+        <p role="alert" className="alert alert-error alert-soft">
+          {getErrorMessage(error)}
+        </p>
+      )}
+
       <section aria-label="Summary" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
           label="Active brokers"
           value={active.length}
           icon={<Briefcase className="size-5" aria-hidden />}
-          hint={`${rows.filter((b) => b.base === "office").length} office · ${rows.filter((b) => b.base === "home").length} home based`}
+          hint={`${active.filter((b) => b.base === "office").length} office · ${active.filter((b) => b.base === "home").length} home`}
         />
         <StatCard
           label="Pending approval"
-          value={rows.filter((b) => b.status === "pending").length}
+          value={pendingCount}
           icon={<BadgeCheck className="size-5" aria-hidden />}
-          hint="Phone verified, documents uploaded"
-        />
-        <StatCard
-          label="Open quotes"
-          value={rows.reduce((n, b) => n + b.openQuotes, 0)}
-          icon={<Handshake className="size-5" aria-hidden />}
-          hint={`${rows.reduce((n, b) => n + b.loadsWon, 0)} loads won overall`}
-        />
-        <StatCard
-          label="Owed by brokers"
-          value={formatNumber(owed)}
-          unit="ETB"
-          icon={<Wallet className="size-5" aria-hidden />}
-          hint="Cost share + platform fee, unpaid"
+          hint={pendingCount ? "Review and approve" : "Nothing in queue"}
         />
       </section>
 
       <FilterableTable
         title="Brokers"
-        subtitle="Brokers sign up with phone OTP and need admin approval before quoting."
+        subtitle="Brokers self-register via phone OTP and need admin approval before quoting."
         rows={rows}
         columns={columns}
-        getRowId={(b) => b.code}
+        getRowId={(b) => b.userId}
         searchText={searchText}
-        searchPlaceholder="Search name, code or phone…"
+        searchPlaceholder="Search name or phone…"
         tabs={tabs}
         noun="brokers"
+        loading={isLoading}
+        emptyMessage="No brokers yet"
       />
 
       <ConfirmDialog
         open={pending !== null}
         onClose={() => setPending(null)}
         onConfirm={confirm}
-        title={pending && action && `${action.label} ${pending.broker.name}?`}
-        message={action?.message}
-        confirmLabel={action?.label}
-        danger={action?.danger}
+        title={pending && `${actionCopy[pending.kind].label} ${pending.broker.user.name}?`}
+        message={pending ? actionCopy[pending.kind].message : undefined}
+        confirmLabel={pending ? actionCopy[pending.kind].label : undefined}
+        danger={pending ? actionCopy[pending.kind].danger : false}
       />
     </div>
   );
