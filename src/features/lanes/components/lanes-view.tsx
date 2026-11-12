@@ -68,7 +68,11 @@ export function LanesView() {
       header: "Lane",
       cell: (l) => (
         <div className="font-medium">
-          <RouteLabel origin={l.originCity} destination={l.destinationCity} note={l.corridor ?? undefined} />
+          <RouteLabel
+            origin={l.originCity}
+            destination={l.destinationCity}
+            note={l.corridor ?? undefined}
+          />
         </div>
       ),
       sortValue: (l) => l.originCity,
@@ -81,40 +85,14 @@ export function LanesView() {
       sortValue: (l) => l.distanceKm ?? 0,
     },
     {
-      key: "usage",
-      header: "Used by",
-      cell: (l) =>
-        l.loadCount + l.tripCount === 0 ? (
-          <span className="text-xs text-base-content/50">Not used yet</span>
-        ) : (
-          <span className="text-sm">
-            {plural(l.loadCount, "load")} · {plural(l.tripCount, "trip")}
-          </span>
-        ),
-      sortValue: (l) => l.loadCount + l.tripCount,
-    },
-    {
       key: "active",
       header: "Active",
       cell: (l) => (
         <Toggle
-          aria-label={`${laneName(l)} active`}
+          aria-label={`${l.originCity} to ${l.destinationCity} active`}
           checked={l.active}
-          disabled={setActive.isPending}
-          // Turning off asks first; turning back on is harmless.
-          onChange={() => (l.active ? setDeactivating(l) : changeActive(l, true))}
+          onChange={() => toast("Lane status is managed by admins in the next release", "info")}
         />
-      ),
-    },
-    {
-      key: "actions",
-      header: <span className="sr-only">Actions</span>,
-      className: "text-right",
-      cell: (l) => (
-        <Button size="sm" variant="ghost" onClick={() => setForm(l)} aria-label={`Edit ${laneName(l)}`}>
-          <Pencil className="size-4" aria-hidden />
-          Edit
-        </Button>
       ),
     },
   ];
@@ -127,33 +105,41 @@ export function LanesView() {
         </p>
       )}
 
-      <FilterableTable
-        title="Lanes"
-        subtitle="Loads and trips are matched by lane. Inactive lanes accept no new loads or trips; lanes are never deleted."
-        actions={
-          <Button size="sm" className="btn-primary" onClick={() => setForm("new")} disabled={isLoading}>
-            <Plus className="size-4" aria-hidden />
-            New lane
-          </Button>
-        }
-        rows={lanes}
-        columns={columns}
-        getRowId={(l) => l.id}
-        searchText={searchText}
-        searchPlaceholder="Search city or corridor…"
-        tabs={tabs}
-        noun="lanes"
-        loading={isLoading}
-        emptyMessage={lanes.length === 0 ? "No lanes yet" : undefined}
-        emptyAction={
-          lanes.length === 0 && (
-            <Button size="sm" className="btn-primary" onClick={() => setForm("new")}>
+      {isLoading ? (
+        <div className="card bg-base-100 p-8 text-center text-sm text-base-content/60">
+          Loading lanes…
+        </div>
+      ) : lanes.length === 0 ? (
+        <div className="card bg-base-100 p-8 text-center text-sm text-base-content/60">
+          No lanes yet — click <strong>New lane</strong> to add the first one.
+        </div>
+      ) : (
+        <FilterableTable
+          title="Lanes"
+          subtitle="Loads and trips are matched by lane. Inactive lanes accept no new loads or trips."
+          actions={
+            <Button size="sm" className="btn-primary" onClick={() => setAdding(true)} disabled={isLoading}>
+              <Plus className="size-4" aria-hidden />
+              New lane
+            </Button>
+          }
+
+          rows={rows}
+          columns={columns}
+          getRowId={(l) => l.id}
+          searchText={searchText}
+          searchPlaceholder="Search city…"
+          tabs={tabs}
+          noun="lanes"
+          loading={isLoading}
+          emptyAction={
+            <Button size="sm" className="btn-primary" onClick={() => setAdding(true)}>
               <Plus className="size-4" aria-hidden />
               Add your first lane
             </Button>
-          )
-        }
-      />
+          }
+        />
+      )}
 
       <LaneFormModal
         open={form !== null}
@@ -183,5 +169,124 @@ export function LanesView() {
         }
       />
     </div>
+  );
+}
+
+type NewLaneModalProps = {
+  open: boolean;
+  existing: Lane[];
+  onClose: () => void;
+};
+
+function NewLaneModal({ open, existing, onClose }: NewLaneModalProps) {
+  const { toast } = useToast();
+  const createLane = useCreateLane();
+  const [clientError, setClientError] = useState<string>();
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setClientError(undefined);
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const originCity = String(data.get("origin") ?? "").trim();
+    const destinationCity = String(data.get("destination") ?? "").trim();
+    const distanceRaw = String(data.get("distance") ?? "").trim();
+    const distance = distanceRaw ? Number(distanceRaw) : null;
+    const corridorRaw = String(data.get("corridor") ?? "").trim();
+    const corridor = corridorRaw || null;
+
+    if (!originCity || !destinationCity) {
+      setClientError("Both cities are required");
+      return;
+    }
+    if (originCity.toLowerCase() === destinationCity.toLowerCase()) {
+      setClientError("Origin and destination must differ");
+      return;
+    }
+    if (
+      existing.some(
+        (l) =>
+          l.originCity.toLowerCase() === originCity.toLowerCase() &&
+          l.destinationCity.toLowerCase() === destinationCity.toLowerCase(),
+      )
+    ) {
+      setClientError("This lane already exists");
+      return;
+    }
+
+    const input: CreateLaneInput = {
+      originCity,
+      destinationCity,
+      distanceKm: distanceRaw ? Number(distanceRaw) : undefined,
+      corridor: corridorRaw || null,
+      active: true,
+    };
+    createLane.mutate(input, {
+      onSuccess: (lane) => {
+        toast(`Lane ${lane.originCity} → ${lane.destinationCity} added`, "success");
+        form.reset();
+        onClose();
+      },
+    });
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={
+        <span className="flex items-center gap-2">
+          <Milestone className="size-5" aria-hidden />
+          New lane
+        </span>
+      }
+    >
+      <form id="new-lane" onSubmit={submit} className="grid gap-x-4 sm:grid-cols-2">
+        <FormField
+          id="lane-origin"
+          name="origin"
+          label="Origin city"
+          required
+          placeholder="e.g. Djibouti Port"
+        />
+        <FormField
+          id="lane-destination"
+          name="destination"
+          label="Destination city"
+          required
+          placeholder="e.g. Addis Ababa"
+        />
+
+        <FormField
+          id="lane-distance"
+          name="distance"
+          label="Distance (km)"
+          type="number"
+          min={1}
+          placeholder="e.g. 910"
+        />
+        <FormField
+          id="lane-corridor"
+          name="corridor"
+          label="Corridor / route"
+          placeholder="e.g. A1 via Galafi"
+        />
+
+        {(clientError || createLane.isError) && (
+          <p role="alert" className="text-sm text-error sm:col-span-2">
+            {clientError ?? getErrorMessage(createLane.error)}
+          </p>
+        )}
+
+        <div className="modal-action sm:col-span-2">
+          <Button variant="ghost" onClick={onClose} disabled={createLane.isPending}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={createLane.isPending}>
+            {createLane.isPending ? "Adding…" : "Add lane"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }

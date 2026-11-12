@@ -5,6 +5,9 @@ import { DetailItem, RouteLabel } from "@/components/data-display/table-cells";
 import { Modal } from "@/components/feedback/modal";
 import { getErrorMessage } from "@/lib/api-client";
 import { formatDate, formatDateTime, formatETB, formatQ } from "@/lib/format";
+import { useState } from "react";
+import { AcceptQuoteDialog, QuotesPanel } from "@/features/quotes/components/quotes-panel";
+import type { QuoteChain } from "@/features/quotes/types";
 import { useLoad } from "../hooks";
 import type { Load } from "../types";
 
@@ -17,38 +20,46 @@ const money = (value: string | null | undefined) => (value ? formatETB(Number(va
 
 export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
   const { data: load, isLoading, isError, error } = useLoad(loadId);
+  const [accepting, setAccepting] = useState<QuoteChain | null>(null);
 
   return (
-    <Modal
-      open={loadId !== null}
-      onClose={onClose}
-      className="max-w-3xl"
-      title={
-        load && (
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="font-mono">{load.referenceNo}</span>
-            <StatusBadge status={load.status} />
-          </span>
-        )
-      }
-      actions={
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Close
-        </button>
-      }
-    >
-      {isLoading && <p className="text-sm text-base-content/60">Loading load…</p>}
-      {isError && (
-        <p role="alert" className="alert alert-error alert-soft">
-          {getErrorMessage(error)}
-        </p>
+    <>
+      <Modal
+        open={loadId !== null}
+        onClose={onClose}
+        className="max-w-3xl"
+        title={
+          load && (
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-mono">{load.referenceNo}</span>
+              <StatusBadge status={load.status} />
+            </span>
+          )
+        }
+        actions={
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Close
+          </button>
+        }
+      >
+        {isLoading && <p className="text-sm text-base-content/60">Loading load…</p>}
+        {isError && (
+          <p role="alert" className="alert alert-error alert-soft">
+            {getErrorMessage(error)}
+          </p>
+        )}
+        {load && <LoadDetailBody load={load} onAccept={setAccepting} />}
+      </Modal>
+
+      {/* Sibling of the Modal, not inside it — see QuotesPanelProps.onAccept. */}
+      {load && (
+        <AcceptQuoteDialog loadId={load.id} chain={accepting} onClose={() => setAccepting(null)} />
       )}
-      {load && <LoadDetailBody load={load} />}
-    </Modal>
+    </>
   );
 }
 
-function LoadDetailBody({ load }: { load: Load }) {
+function LoadDetailBody({ load, onAccept }: { load: Load; onAccept: (chain: QuoteChain) => void }) {
   const history = [...(load.statusHistory ?? [])].reverse();
 
   return (
@@ -103,6 +114,8 @@ function LoadDetailBody({ load }: { load: Load }) {
           </DetailItem>
         )}
       </dl>
+
+      <QuotesPanel load={load} onAccept={onAccept} />
 
       <section>
         <h4 className="mb-2 text-sm font-medium">Trip</h4>

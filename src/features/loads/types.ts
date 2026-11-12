@@ -95,3 +95,38 @@ export type LoadsListResponse = {
 export type LoadResponse = {
   data: Load;
 };
+
+/**
+ * Body for POST /loads. No brokerId: a load posted from the web goes to the
+ * marketplace open for quotes; the price (sellRate) is set when a quote is
+ * accepted. Decimals are sent as strings.
+ */
+export type CreateLoadInput = {
+  shipperId: string;
+  laneId: string;
+  cargoDescription: string;
+  cargoType?: string;
+  weightQuintal: string;
+  /** "agent" when staff post for a shipper, "app" when the shipper posts. */
+  postedVia: "agent" | "app";
+};
+
+/** POST /loads returns the created row (not the role-scoped DTO). */
+export type CreateLoadResponse = {
+  data: { id: string; referenceNo: string; status: LoadStatus };
+};
+
+/** A shipper the admin can post a load for (from GET /admin/shippers). */
+export type ShipperOption = {
+  id: string;
+  name: string;
+  phone: string;
+};
+
+export type AdminShippersResponse = {
+  data: Array<{
+    userId: string;
+    user: { id: string; name: string; phone: string; active: boolean };
+  }>;
+  total: number;
+};
