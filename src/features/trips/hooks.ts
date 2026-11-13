@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import {
   allocateLoad,
   createTrip,
+  dispatchTrip,
   getTrip,
   listCarrierOptions,
   listTrips,
@@ -80,6 +81,14 @@ export function usePullOffLoad() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: PullOffLoadInput) => pullOffLoad(input),
+    onSuccess: () => refreshTripsAndLoads(queryClient),
+  });
+}
+
+export function useDispatchTrip() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (tripId: string) => dispatchTrip(tripId),
     onSuccess: () => refreshTripsAndLoads(queryClient),
   });
 }

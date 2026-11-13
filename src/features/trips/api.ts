@@ -40,6 +40,12 @@ export async function pullOffLoad({ tripId, loadId, note }: PullOffLoadInput): P
   return data.data;
 }
 
+/** A6: creates the carrier payout, freezes the trip, moves its loads to dispatched. */
+export async function dispatchTrip(tripId: string): Promise<Trip> {
+  const { data } = await apiClient.post<TripResponse>(`/trips/${tripId}/dispatch`);
+  return data.data;
+}
+
 /**
  * Active carriers for the admin's "create for" picker. GET /admin/carriers is
  * admin-only, and the backend only accepts trips for active carriers.

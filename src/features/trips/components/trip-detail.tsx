@@ -1,12 +1,16 @@
 "use client";
 
+import { useState } from "react";
 import { StatusBadge } from "@/components/data-display/status-badge";
 import { DetailItem, FillBar, RouteLabel } from "@/components/data-display/table-cells";
 import { Modal } from "@/components/feedback/modal";
+import { Button } from "@/components/ui/button";
+import { useCurrentUser } from "@/features/auth/session";
 import { getErrorMessage } from "@/lib/api-client";
 import { formatDate, formatDateTime, formatETB, formatQ } from "@/lib/format";
 import { useTrip } from "../hooks";
 import type { Trip } from "../types";
+import { DispatchDialog } from "./dispatch-dialog";
 
 type TripDetailProps = {
   tripId: string | null;
@@ -15,36 +19,64 @@ type TripDetailProps = {
 
 const money = (value: string | null | undefined) => (value ? formatETB(Number(value)) : "—");
 
+// Mirrors the backend only to decide whether to show the button; the backend
+// re-checks (staff or the trip's carrier; a carrier only ever sees own trips).
+const DISPATCH_ROLES = new Set(["admin", "agent", "dispatcher", "carrier"]);
+const DISPATCHABLE = new Set(["open", "filling", "full"]);
+
 export function TripDetail({ tripId, onClose }: TripDetailProps) {
   const { data: trip, isLoading, isError, error } = useTrip(tripId);
+  const user = useCurrentUser();
+  const [dispatching, setDispatching] = useState<Trip | null>(null);
+
+  const canDispatch =
+    !!trip && !!user && DISPATCH_ROLES.has(user.role) && DISPATCHABLE.has(trip.status);
+  const empty = !!trip && trip.allocations.length === 0;
 
   return (
-    <Modal
-      open={tripId !== null}
-      onClose={onClose}
-      className="max-w-3xl"
-      title={
-        trip && (
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="font-mono">Trip #{trip.id}</span>
-            <StatusBadge status={trip.status} />
-          </span>
-        )
-      }
-      actions={
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Close
-        </button>
-      }
-    >
-      {isLoading && <p className="text-sm text-base-content/60">Loading trip…</p>}
-      {isError && (
-        <p role="alert" className="alert alert-error alert-soft">
-          {getErrorMessage(error)}
-        </p>
-      )}
-      {trip && <TripDetailBody trip={trip} />}
-    </Modal>
+    <>
+      <Modal
+        open={tripId !== null}
+        onClose={onClose}
+        className="max-w-3xl"
+        title={
+          trip && (
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-mono">Trip #{trip.id}</span>
+              <StatusBadge status={trip.status} />
+            </span>
+          )
+        }
+        actions={
+          <>
+            {canDispatch && empty && (
+              <span className="mr-auto self-center text-xs text-base-content/50">
+                Add at least one load before dispatching
+              </span>
+            )}
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Close
+            </button>
+            {canDispatch && (
+              <Button onClick={() => setDispatching(trip)} disabled={empty}>
+                Dispatch
+              </Button>
+            )}
+          </>
+        }
+      >
+        {isLoading && <p className="text-sm text-base-content/60">Loading trip…</p>}
+        {isError && (
+          <p role="alert" className="alert alert-error alert-soft">
+            {getErrorMessage(error)}
+          </p>
+        )}
+        {trip && <TripDetailBody trip={trip} />}
+      </Modal>
+
+      {/* Sibling of the Modal, not inside it: a nested <dialog> closing would close both. */}
+      <DispatchDialog trip={dispatching} onClose={() => setDispatching(null)} />
+    </>
   );
 }
 
@@ -103,6 +135,20 @@ function TripDetailBody({ trip }: { trip: Trip }) {
             {formatQ(Number(trip.capacity.remaining))} left
           </span>
         </DetailItem>
+        {trip.payout && (
+          <DetailItem label="Carrier payout">
+            <span className="flex flex-wrap items-center gap-2">
+              {money(trip.payout.amount)}
+              <StatusBadge status={trip.payout.status} />
+            </span>
+            {Number(trip.payout.paidAmount) > 0 && (
+              <span className="block text-xs text-base-content/50">
+                {money(trip.payout.paidAmount)} paid
+                {trip.payout.paidAt && ` · ${formatDate(trip.payout.paidAt)}`}
+              </span>
+            )}
+          </DetailItem>
+        )}
       </dl>
 
       <section>
@@ -156,7 +202,9 @@ function TripDetailBody({ trip }: { trip: Trip }) {
         )}
         {trip.costShareTotal !== undefined ? (
           <p className="mt-2 text-xs text-base-content/50">
-            Carrier payout = Σ cost share ({money(trip.costShareTotal)}), created at dispatch.
+            {trip.payout
+              ? `Carrier payout of ${money(trip.payout.amount)} created at dispatch; settlement records payments against it.`
+              : `Carrier payout = Σ cost share (${money(trip.costShareTotal)}), created at dispatch.`}
             {showFee && " Each broker is charged its cost share plus the platform fee."}
           </p>
         ) : (
