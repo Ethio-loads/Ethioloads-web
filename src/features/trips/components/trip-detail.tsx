@@ -3,26 +3,30 @@
 import { StatusBadge } from "@/components/data-display/status-badge";
 import { DetailItem, FillBar, RouteLabel } from "@/components/data-display/table-cells";
 import { Modal } from "@/components/feedback/modal";
+import { getErrorMessage } from "@/lib/api-client";
 import { formatDate, formatDateTime, formatETB, formatQ } from "@/lib/format";
-import type { Trip } from "@/sample-data/operations";
+import { useTrip } from "../hooks";
+import type { Trip } from "../types";
 
 type TripDetailProps = {
-  trip: Trip | null;
+  tripId: string | null;
   onClose: () => void;
 };
 
-export function TripDetail({ trip, onClose }: TripDetailProps) {
-  const fees = trip?.allocations.reduce((sum, a) => sum + a.platformFee, 0) ?? 0;
+const money = (value: string | null | undefined) => (value ? formatETB(Number(value)) : "—");
+
+export function TripDetail({ tripId, onClose }: TripDetailProps) {
+  const { data: trip, isLoading, isError, error } = useTrip(tripId);
 
   return (
     <Modal
-      open={trip !== null}
+      open={tripId !== null}
       onClose={onClose}
       className="max-w-3xl"
       title={
         trip && (
           <span className="flex flex-wrap items-center gap-2">
-            <span className="font-mono">{trip.ref}</span>
+            <span className="font-mono">Trip #{trip.id}</span>
             <StatusBadge status={trip.status} />
           </span>
         )
@@ -33,90 +37,134 @@ export function TripDetail({ trip, onClose }: TripDetailProps) {
         </button>
       }
     >
-      {trip && (
-        <div className="flex flex-col gap-6">
-          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-            <DetailItem label="Carrier">
-              {trip.carrier.name}
-              <span className="block text-xs text-base-content/50">{trip.carrier.code}</span>
-            </DetailItem>
-            <DetailItem label="Truck">
-              <span className="font-mono">{trip.truckPlate}</span>
-              <span className="block text-xs text-base-content/50">{trip.truckType}</span>
-            </DetailItem>
-            <DetailItem label="Lane">
-              <RouteLabel
-                origin={trip.lane.originCity}
-                destination={trip.lane.destinationCity}
-                note={trip.lane.corridor}
-              />
-            </DetailItem>
-            <DetailItem label="Departure">
-              {formatDate(trip.departureDate)}
-              {trip.dispatchedAt && (
-                <span className="block text-xs text-base-content/50">
-                  Dispatched {formatDateTime(trip.dispatchedAt)}
-                </span>
-              )}
-            </DetailItem>
-            <DetailItem label="Carrier rate">{formatETB(trip.ratePerQuintal)} / q</DetailItem>
-            <DetailItem label="Capacity">
-              <FillBar value={trip.allocatedQ} max={trip.capacityQ} label="Trip fill" />
-            </DetailItem>
-          </dl>
-
-          <section>
-            <h4 className="mb-2 text-sm font-medium">
-              Allocations ({trip.allocations.length})
-            </h4>
-            {trip.allocations.length === 0 ? (
-              <p className="text-sm text-base-content/50">
-                No loads allocated yet. {formatQ(trip.capacityQ)} available.
-              </p>
-            ) : (
-              <div className="overflow-x-auto rounded-box border border-base-300">
-                <table className="table table-sm [&_th]:font-medium [&_th]:text-base-content/50">
-                  <thead>
-                    <tr>
-                      <th>Load</th>
-                      <th>Broker</th>
-                      <th className="text-right">Weight</th>
-                      <th className="text-right">Cost share</th>
-                      <th className="text-right">Platform fee</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {trip.allocations.map((a) => (
-                      <tr key={a.id}>
-                        <td>
-                          <span className="font-mono text-xs">{a.load.ref}</span>
-                          <span className="block text-xs text-base-content/50">{a.load.cargo}</span>
-                        </td>
-                        <td>{a.broker.name}</td>
-                        <td className="text-right tabular-nums">{formatQ(a.allocatedQ)}</td>
-                        <td className="text-right tabular-nums">{formatETB(a.costShare)}</td>
-                        <td className="text-right tabular-nums">{formatETB(a.platformFee)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="text-base-content">
-                      <th colSpan={2}>Total</th>
-                      <th className="text-right tabular-nums">{formatQ(trip.allocatedQ)}</th>
-                      <th className="text-right tabular-nums">{formatETB(trip.payoutAmount)}</th>
-                      <th className="text-right tabular-nums">{formatETB(fees)}</th>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            )}
-            <p className="mt-2 text-xs text-base-content/50">
-              Carrier payout = Σ cost share ({formatETB(trip.payoutAmount)}), created at dispatch.
-              Each broker is charged its cost share plus the platform fee.
-            </p>
-          </section>
-        </div>
+      {isLoading && <p className="text-sm text-base-content/60">Loading trip…</p>}
+      {isError && (
+        <p role="alert" className="alert alert-error alert-soft">
+          {getErrorMessage(error)}
+        </p>
       )}
+      {trip && <TripDetailBody trip={trip} />}
     </Modal>
+  );
+}
+
+function TripDetailBody({ trip }: { trip: Trip }) {
+  // The backend leaves out what this role may not see; show only what came back.
+  const showBroker = trip.allocations.some((a) => a.broker);
+  const showFee = trip.allocations.some((a) => a.platformFee !== undefined);
+  const used = Number(trip.capacity.used);
+  const total = Number(trip.capacity.total);
+  const totalCostShare = trip.allocations.reduce((n, a) => n + Number(a.costShare ?? 0), 0);
+  const totalFees = trip.allocations.reduce((n, a) => n + Number(a.platformFee ?? 0), 0);
+  const allocatedQ = trip.allocations.reduce((n, a) => n + Number(a.allocatedQuintal), 0);
+  // A broker sees only their own allocations, so their rows need not sum to "used".
+  const partialView = allocatedQ !== used;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        {trip.carrier && (
+          <DetailItem label="Carrier">
+            {trip.carrier.name}
+            <span className="block text-xs text-base-content/50">{trip.carrier.phone}</span>
+          </DetailItem>
+        )}
+        <DetailItem label="Truck">
+          {trip.truckPlate ? (
+            <>
+              <span className="font-mono">{trip.truckPlate}</span>
+              {trip.truckType && (
+                <span className="block text-xs text-base-content/50">{trip.truckType}</span>
+              )}
+            </>
+          ) : (
+            (trip.truckType ?? "—")
+          )}
+        </DetailItem>
+        <DetailItem label="Lane">
+          <RouteLabel
+            origin={trip.lane.originCity}
+            destination={trip.lane.destinationCity}
+            note={trip.lane.corridor ?? undefined}
+          />
+        </DetailItem>
+        <DetailItem label="Departure">
+          {formatDate(trip.departureDate)}
+          {trip.dispatchedAt && (
+            <span className="block text-xs text-base-content/50">
+              Dispatched {formatDateTime(trip.dispatchedAt)}
+            </span>
+          )}
+        </DetailItem>
+        <DetailItem label="Carrier rate">{money(trip.ratePerQuintal)} / q</DetailItem>
+        <DetailItem label="Capacity">
+          <FillBar value={used} max={total} label="Trip fill" />
+          <span className="mt-1 block text-xs text-base-content/50">
+            {formatQ(Number(trip.capacity.remaining))} left
+          </span>
+        </DetailItem>
+      </dl>
+
+      <section>
+        <h4 className="mb-2 text-sm font-medium">
+          {partialView ? "Your allocations" : "Allocations"} ({trip.allocations.length})
+        </h4>
+        {trip.allocations.length === 0 ? (
+          <p className="text-sm text-base-content/50">
+            {partialView
+              ? `None of your loads are on this trip. ${formatQ(Number(trip.capacity.remaining))} available.`
+              : `No loads allocated yet. ${formatQ(Number(trip.capacity.remaining))} available.`}
+          </p>
+        ) : (
+          <div className="overflow-x-auto rounded-box border border-base-300">
+            <table className="table table-sm [&_th]:font-medium [&_th]:text-base-content/50">
+              <thead>
+                <tr>
+                  <th>Load</th>
+                  {showBroker && <th>Broker</th>}
+                  <th className="text-right">Weight</th>
+                  <th className="text-right">Cost share</th>
+                  {showFee && <th className="text-right">Platform fee</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {trip.allocations.map((a) => (
+                  <tr key={a.id}>
+                    <td>
+                      <span className="font-mono text-xs">{a.load.referenceNo}</span>
+                      <span className="block text-xs text-base-content/50">
+                        {a.load.status.replace(/_/g, " ")}
+                      </span>
+                    </td>
+                    {showBroker && <td>{a.broker?.name ?? "—"}</td>}
+                    <td className="text-right tabular-nums">{formatQ(Number(a.allocatedQuintal))}</td>
+                    <td className="text-right tabular-nums">{money(a.costShare)}</td>
+                    {showFee && <td className="text-right tabular-nums">{money(a.platformFee)}</td>}
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="text-base-content">
+                  <th colSpan={showBroker ? 2 : 1}>Total</th>
+                  <th className="text-right tabular-nums">{formatQ(allocatedQ)}</th>
+                  <th className="text-right tabular-nums">{formatETB(totalCostShare)}</th>
+                  {showFee && <th className="text-right tabular-nums">{formatETB(totalFees)}</th>}
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        )}
+        {trip.costShareTotal !== undefined ? (
+          <p className="mt-2 text-xs text-base-content/50">
+            Carrier payout = Σ cost share ({money(trip.costShareTotal)}), created at dispatch.
+            {showFee && " Each broker is charged its cost share plus the platform fee."}
+          </p>
+        ) : (
+          <p className="mt-2 text-xs text-base-content/50">
+            Other brokers&apos; loads count towards the capacity used but are not shown.
+          </p>
+        )}
+      </section>
+    </div>
   );
 }
