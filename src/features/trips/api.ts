@@ -1,8 +1,10 @@
 import { apiClient } from "@/lib/api-client";
 import type {
   AdminCarriersResponse,
+  AllocateLoadInput,
   CarrierOption,
   CreateTripInput,
+  PullOffLoadInput,
   Trip,
   TripResponse,
   TripsListParams,
@@ -22,6 +24,19 @@ export async function getTrip(id: string): Promise<Trip> {
 /** POST /trips returns the same role-scoped trip as GET /trips/:id. */
 export async function createTrip(input: CreateTripInput): Promise<Trip> {
   const { data } = await apiClient.post<TripResponse>("/trips", input);
+  return data.data;
+}
+
+export async function allocateLoad({ tripId, loadId }: AllocateLoadInput): Promise<Trip> {
+  const { data } = await apiClient.post<TripResponse>(`/trips/${tripId}/allocate`, { loadId });
+  return data.data;
+}
+
+export async function pullOffLoad({ tripId, loadId, note }: PullOffLoadInput): Promise<Trip> {
+  const { data } = await apiClient.post<TripResponse>(`/trips/${tripId}/pull-off`, {
+    loadId,
+    ...(note ? { note } : {}),
+  });
   return data.data;
 }
 

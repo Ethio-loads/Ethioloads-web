@@ -104,6 +104,26 @@ export type CreateTripInput = {
   ratePerQuintal: string;
 };
 
+/**
+ * Body for POST /trips/:id/allocate. Only the load is chosen: the backend sets
+ * quintals (the load's full weight), cost share and platform fee, and creates
+ * the broker charge. Responds with the updated, role-scoped trip.
+ */
+export type AllocateLoadInput = {
+  tripId: string;
+  loadId: string;
+};
+
+/**
+ * Body for POST /trips/:id/pull-off. Staff may pull a load off any time
+ * before dispatch; the load's broker only after the departure date.
+ */
+export type PullOffLoadInput = {
+  tripId: string;
+  loadId: string;
+  note?: string;
+};
+
 /** A carrier the admin can create a trip for (from GET /admin/carriers). */
 export type CarrierOption = {
   id: string;
