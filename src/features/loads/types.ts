@@ -76,6 +76,18 @@ export type Load = {
   trip: LoadTrip | null;
   /** Only on GET /loads/:id */
   statusHistory?: StatusEvent[];
+  /**
+   * Only on GET /loads/:id (A7): the by-hand status changes the current user
+   * may make right now, decided by the backend. Empty = nothing to do.
+   */
+  nextStatuses?: LoadStatus[];
+};
+
+/** Body for PATCH /loads/:id/status (A7). */
+export type UpdateLoadStatusInput = {
+  status: LoadStatus;
+  location?: string;
+  note?: string;
 };
 
 export type LoadsListParams = {
