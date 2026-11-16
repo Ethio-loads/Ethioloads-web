@@ -52,6 +52,23 @@ export type TripAllocation = {
   broker?: PartyRef;
 };
 
+export type PayStatus = "unpaid" | "partial" | "paid";
+
+/**
+ * Created when the trip is dispatched (A6): amount = Σ cost share. Status,
+ * method, paidAmount and paidAt are updated by settlement (Person B).
+ */
+export type TripPayout = {
+  amount: string;
+  status: PayStatus;
+  paidAmount: string;
+  paidAt: string | null;
+  /** Staff only */
+  id?: string;
+  /** Staff only */
+  method?: "cash" | "telebirr" | "bank" | null;
+};
+
 export type Trip = {
   id: string;
   status: TripStatus;
@@ -69,6 +86,8 @@ export type Trip = {
   carrier?: PartyRef;
   /** Σ cost share — what the platform owes the carrier. Staff and carrier. */
   costShareTotal?: string;
+  /** Staff and carrier; null until dispatched */
+  payout?: TripPayout | null;
 };
 
 export type TripsListParams = {
@@ -102,6 +121,26 @@ export type CreateTripInput = {
   capacityQuintal: string;
   departureDate: string;
   ratePerQuintal: string;
+};
+
+/**
+ * Body for POST /trips/:id/allocate. Only the load is chosen: the backend sets
+ * quintals (the load's full weight), cost share and platform fee, and creates
+ * the broker charge. Responds with the updated, role-scoped trip.
+ */
+export type AllocateLoadInput = {
+  tripId: string;
+  loadId: string;
+};
+
+/**
+ * Body for POST /trips/:id/pull-off. Staff may pull a load off any time
+ * before dispatch; the load's broker only after the departure date.
+ */
+export type PullOffLoadInput = {
+  tripId: string;
+  loadId: string;
+  note?: string;
 };
 
 /** A carrier the admin can create a trip for (from GET /admin/carriers). */
