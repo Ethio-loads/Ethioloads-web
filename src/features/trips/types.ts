@@ -52,6 +52,23 @@ export type TripAllocation = {
   broker?: PartyRef;
 };
 
+export type PayStatus = "unpaid" | "partial" | "paid";
+
+/**
+ * Created when the trip is dispatched (A6): amount = Σ cost share. Status,
+ * method, paidAmount and paidAt are updated by settlement (Person B).
+ */
+export type TripPayout = {
+  amount: string;
+  status: PayStatus;
+  paidAmount: string;
+  paidAt: string | null;
+  /** Staff only */
+  id?: string;
+  /** Staff only */
+  method?: "cash" | "telebirr" | "bank" | null;
+};
+
 export type Trip = {
   id: string;
   status: TripStatus;
@@ -69,6 +86,8 @@ export type Trip = {
   carrier?: PartyRef;
   /** Σ cost share — what the platform owes the carrier. Staff and carrier. */
   costShareTotal?: string;
+  /** Staff and carrier; null until dispatched */
+  payout?: TripPayout | null;
 };
 
 export type TripsListParams = {
