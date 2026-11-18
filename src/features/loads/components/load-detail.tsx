@@ -11,8 +11,10 @@ import type { QuoteChain } from "@/features/quotes/types";
 import { Tabs } from "@/components/layout/tabs";
 import { hasRole, useCurrentUser } from "@/features/auth/session";
 import { CommsPanel } from "@/features/comms/components/comms-panel";
+import { Button } from "@/components/ui/button";
 import { useLoad } from "../hooks";
 import type { Load } from "../types";
+import { UpdateStatusModal } from "./update-status-modal";
 
 type LoadDetailProps = {
   loadId: string | null;
@@ -38,6 +40,7 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
     setTab("details");
     onClose();
   }
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
   return (
     <>
@@ -74,19 +77,39 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
               <LoadDetailBody load={load} onAccept={setAccepting} />
             )}
           </Tabs>
+        {load && (
+          <LoadDetailBody
+            load={load}
+            onAccept={setAccepting}
+            onUpdateStatus={() => setUpdatingStatus(true)}
+          />
         )}
       </Modal>
 
-      {/* Sibling of the Modal, not inside it — see QuotesPanelProps.onAccept. */}
+      {/* Siblings of the Modal, not inside it — see QuotesPanelProps.onAccept. */}
       {load && (
         <AcceptQuoteDialog loadId={load.id} chain={accepting} onClose={() => setAccepting(null)} />
       )}
+      <UpdateStatusModal
+        load={updatingStatus && load ? load : null}
+        onClose={() => setUpdatingStatus(false)}
+      />
     </>
   );
 }
 
-function LoadDetailBody({ load, onAccept }: { load: Load; onAccept: (chain: QuoteChain) => void }) {
+function LoadDetailBody({
+  load,
+  onAccept,
+  onUpdateStatus,
+}: {
+  load: Load;
+  onAccept: (chain: QuoteChain) => void;
+  onUpdateStatus: () => void;
+}) {
   const history = [...(load.statusHistory ?? [])].reverse();
+  // A7: the backend lists what this user may do now; no button when nothing.
+  const canUpdateStatus = (load.nextStatuses?.length ?? 0) > 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -176,7 +199,14 @@ function LoadDetailBody({ load, onAccept }: { load: Load; onAccept: (chain: Quot
       </section>
 
       <section>
-        <h4 className="mb-2 text-sm font-medium">Status history</h4>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-medium">Status history</h4>
+          {canUpdateStatus && (
+            <Button size="sm" variant="ghost" onClick={onUpdateStatus}>
+              Update status
+            </Button>
+          )}
+        </div>
         {history.length === 0 ? (
           <p className="text-sm text-base-content/50">No status changes yet.</p>
         ) : (

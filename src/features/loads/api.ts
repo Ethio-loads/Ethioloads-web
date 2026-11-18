@@ -8,6 +8,7 @@ import type {
   LoadsListParams,
   LoadsListResponse,
   ShipperOption,
+  UpdateLoadStatusInput,
 } from "./types";
 
 export async function listLoads(params: LoadsListParams = {}): Promise<LoadsListResponse> {
@@ -22,6 +23,12 @@ export async function getLoad(id: string): Promise<Load> {
 
 export async function createLoad(input: CreateLoadInput): Promise<CreateLoadResponse["data"]> {
   const { data } = await apiClient.post<CreateLoadResponse>("/loads", input);
+  return data.data;
+}
+
+/** A7: by-hand status change; responds with the updated, role-scoped load. */
+export async function updateLoadStatus(id: string, input: UpdateLoadStatusInput): Promise<Load> {
+  const { data } = await apiClient.patch<LoadResponse>(`/loads/${id}/status`, input);
   return data.data;
 }
 

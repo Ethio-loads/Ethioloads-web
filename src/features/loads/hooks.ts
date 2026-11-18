@@ -1,10 +1,12 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createLoad, getLoad, listLoads, listShipperOptions } from "./api";
-import type { CreateLoadInput } from "./types";
+import { createLoad, getLoad, listLoads, listShipperOptions, updateLoadStatus } from "./api";
+import type { CreateLoadInput, UpdateLoadStatusInput } from "./types";
 
 const LOADS_KEY = ["loads"] as const;
+// Same key as features/trips/hooks.ts: a load's move can change its trip's status.
+const TRIPS_KEY = ["trips"] as const;
 
 export function useLoads() {
   return useQuery({
@@ -29,6 +31,17 @@ export function useCreateLoad() {
     onSuccess: () => {
       // Refresh the list so the new load appears immediately.
       queryClient.invalidateQueries({ queryKey: LOADS_KEY });
+    },
+  });
+}
+
+export function useUpdateLoadStatus(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateLoadStatusInput) => updateLoadStatus(id, input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: LOADS_KEY });
+      queryClient.invalidateQueries({ queryKey: TRIPS_KEY });
     },
   });
 }
