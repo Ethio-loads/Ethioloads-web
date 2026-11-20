@@ -118,18 +118,23 @@ function LoadDetailBody({
           {load.cargoType && <span className="block text-xs text-base-content/50">{load.cargoType}</span>}
         </DetailItem>
         <DetailItem label="Weight">{formatQ(Number(load.weightQuintal))}</DetailItem>
-        <DetailItem label="Sell rate">{money(load.sellRate)}</DetailItem>
-        <DetailItem label="Shipper → broker payment">
-          <StatusBadge status={load.shipperPayStatus} />
-          {Number(load.shipperPaidAmount) > 0 && (
-            <span className="block text-xs text-base-content/50">{money(load.shipperPaidAmount)} paid</span>
-          )}
-        </DetailItem>
+        {/* Absent in a broker's marketplace view (see Load type): hide, don't show "—". */}
+        {load.sellRate !== undefined && <DetailItem label="Sell rate">{money(load.sellRate)}</DetailItem>}
+        {load.shipperPayStatus !== undefined && (
+          <DetailItem label="Shipper → broker payment">
+            <StatusBadge status={load.shipperPayStatus} />
+            {Number(load.shipperPaidAmount) > 0 && (
+              <span className="block text-xs text-base-content/50">{money(load.shipperPaidAmount)} paid</span>
+            )}
+          </DetailItem>
+        )}
         <DetailItem label="Posted">
           {formatDateTime(load.createdAt)}
-          <span className="block text-xs text-base-content/50">
-            {load.postedVia === "agent" ? "By agent" : "Shipper app"}
-          </span>
+          {load.postedVia !== undefined && (
+            <span className="block text-xs text-base-content/50">
+              {load.postedVia === "agent" ? "By agent" : "Shipper app"}
+            </span>
+          )}
         </DetailItem>
         {load.quoteCount !== undefined && (
           <DetailItem label="Quotes">
@@ -140,6 +145,7 @@ function LoadDetailBody({
 
       <QuotesPanel load={load} onAccept={onAccept} />
 
+      {load.trip !== undefined && (
       <section>
         <h4 className="mb-2 text-sm font-medium">Trip</h4>
         {load.trip ? (
@@ -171,7 +177,9 @@ function LoadDetailBody({
           <p className="text-sm text-base-content/50">Not allocated to a trip yet.</p>
         )}
       </section>
+      )}
 
+      {load.statusHistory !== undefined && (
       <section>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-sm font-medium">Status history</h4>
@@ -209,6 +217,7 @@ function LoadDetailBody({
           </ul>
         )}
       </section>
+      )}
     </div>
   );
 }
