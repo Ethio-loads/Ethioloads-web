@@ -1,155 +1,214 @@
 "use client";
 
-import { TriangleAlert } from "lucide-react";
 import { StatusBadge } from "@/components/data-display/status-badge";
 import { DetailItem, RouteLabel } from "@/components/data-display/table-cells";
 import { Modal } from "@/components/feedback/modal";
-import { formatDateTime, formatETB, formatQ } from "@/lib/format";
-import type { Load } from "@/sample-data/operations";
+import { getErrorMessage } from "@/lib/api-client";
+import { formatDate, formatDateTime, formatETB, formatQ } from "@/lib/format";
+import { useState } from "react";
+import { AcceptQuoteDialog, QuotesPanel } from "@/features/quotes/components/quotes-panel";
+import type { QuoteChain } from "@/features/quotes/types";
+import { Button } from "@/components/ui/button";
+import { useLoad } from "../hooks";
+import type { Load } from "../types";
+import { UpdateStatusModal } from "./update-status-modal";
 
 type LoadDetailProps = {
-  load: Load | null;
+  loadId: string | null;
   onClose: () => void;
 };
 
-export function LoadDetail({ load, onClose }: LoadDetailProps) {
+const money = (value: string | null | undefined) => (value ? formatETB(Number(value)) : "—");
+
+export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
+  const { data: load, isLoading, isError, error } = useLoad(loadId);
+  const [accepting, setAccepting] = useState<QuoteChain | null>(null);
+  const [updatingStatus, setUpdatingStatus] = useState(false);
+
   return (
-    <Modal
-      open={load !== null}
-      onClose={onClose}
-      className="max-w-3xl"
-      title={
-        load && (
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="font-mono">{load.ref}</span>
-            <StatusBadge status={load.status} />
-          </span>
-        )
-      }
-      actions={
-        <button type="button" className="btn btn-ghost" onClick={onClose}>
-          Close
-        </button>
-      }
-    >
+    <>
+      <Modal
+        open={loadId !== null}
+        onClose={onClose}
+        className="max-w-3xl"
+        title={
+          load && (
+            <span className="flex flex-wrap items-center gap-2">
+              <span className="font-mono">{load.referenceNo}</span>
+              <StatusBadge status={load.status} />
+            </span>
+          )
+        }
+        actions={
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Close
+          </button>
+        }
+      >
+        {isLoading && <p className="text-sm text-base-content/60">Loading load…</p>}
+        {isError && (
+          <p role="alert" className="alert alert-error alert-soft">
+            {getErrorMessage(error)}
+          </p>
+        )}
+        {load && (
+          <LoadDetailBody
+            load={load}
+            onAccept={setAccepting}
+            onUpdateStatus={() => setUpdatingStatus(true)}
+          />
+        )}
+      </Modal>
+
+      {/* Siblings of the Modal, not inside it — see QuotesPanelProps.onAccept. */}
       {load && (
-        <div className="flex flex-col gap-6">
-          {load.exception && (
-            <div role="alert" className="alert alert-warning alert-soft">
-              <TriangleAlert className="size-4" aria-hidden />
-              <span>{load.exception}</span>
-            </div>
-          )}
-
-          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-            <DetailItem label="Shipper">
-              {load.shipper.name}
-              <span className="block text-xs text-base-content/50">{load.shipper.code}</span>
-            </DetailItem>
-            <DetailItem label="Winning broker">
-              {load.broker ? (
-                <>
-                  {load.broker.name}
-                  <span className="block text-xs text-base-content/50">{load.broker.code}</span>
-                </>
-              ) : (
-                "Open for quotes"
-              )}
-            </DetailItem>
-            <DetailItem label="Lane">
-              <RouteLabel
-                origin={load.lane.originCity}
-                destination={load.lane.destinationCity}
-                note={load.lane.corridor}
-              />
-            </DetailItem>
-            <DetailItem label="Cargo">
-              {load.cargo}
-              <span className="block text-xs text-base-content/50">{load.cargoType}</span>
-            </DetailItem>
-            <DetailItem label="Weight">{formatQ(load.weightQ)}</DetailItem>
-            <DetailItem label="Sell rate">
-              {load.sellRate ? formatETB(load.sellRate) : "—"}
-            </DetailItem>
-            <DetailItem label="Trip">
-              {load.tripRef ? <span className="font-mono">{load.tripRef}</span> : "Not allocated"}
-            </DetailItem>
-            <DetailItem label="Shipper → broker payment">
-              <StatusBadge status={load.shipperPayStatus} />
-            </DetailItem>
-            <DetailItem label="Posted">
-              {formatDateTime(load.postedAt)}
-              <span className="block text-xs text-base-content/50">
-                {load.postedVia === "agent" ? "By agent" : "Shipper app"}
-              </span>
-            </DetailItem>
-          </dl>
-
-          <section>
-            <h4 className="mb-2 text-sm font-medium">Quotes ({load.quotes.length})</h4>
-            {load.quotes.length === 0 ? (
-              <p className="text-sm text-base-content/50">No broker has quoted yet.</p>
-            ) : (
-              <div className="overflow-x-auto rounded-box border border-base-300">
-                <table className="table table-sm [&_th]:font-medium [&_th]:text-base-content/50">
-                  <thead>
-                    <tr>
-                      <th>Broker</th>
-                      <th className="text-right">Amount</th>
-                      <th className="text-right">Per q</th>
-                      <th>Status</th>
-                      <th>Received</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...load.quotes]
-                      .sort((a, b) => a.amount - b.amount)
-                      .map((quote) => (
-                        <tr key={quote.id}>
-                          <td>{quote.broker.name}</td>
-                          <td className="text-right tabular-nums">{formatETB(quote.amount)}</td>
-                          <td className="text-right tabular-nums text-base-content/60">
-                            {Math.round(quote.amount / load.weightQ)}
-                          </td>
-                          <td>
-                            <StatusBadge status={quote.status} />
-                          </td>
-                          <td className="text-base-content/60">{formatDateTime(quote.at)}</td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-
-          <section>
-            <h4 className="mb-2 text-sm font-medium">Status history</h4>
-            <ul className="timeline timeline-vertical timeline-compact">
-              {load.history.map((event, i) => (
-                <li key={`${event.status}-${event.at}`}>
-                  {i > 0 && <hr />}
-                  <div className="timeline-middle">
-                    <span
-                      className={`block size-2.5 rounded-full ${i === 0 ? "bg-primary" : "bg-base-content/30"}`}
-                    />
-                  </div>
-                  <div className="timeline-end mb-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <StatusBadge status={event.status} />
-                      <span className="text-xs text-base-content/50">
-                        {formatDateTime(event.at)} · {event.by}
-                      </span>
-                    </div>
-                    {event.note && <p className="mt-1 text-sm">{event.note}</p>}
-                  </div>
-                  {i < load.history.length - 1 && <hr />}
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
+        <AcceptQuoteDialog loadId={load.id} chain={accepting} onClose={() => setAccepting(null)} />
       )}
-    </Modal>
+      <UpdateStatusModal
+        load={updatingStatus && load ? load : null}
+        onClose={() => setUpdatingStatus(false)}
+      />
+    </>
+  );
+}
+
+function LoadDetailBody({
+  load,
+  onAccept,
+  onUpdateStatus,
+}: {
+  load: Load;
+  onAccept: (chain: QuoteChain) => void;
+  onUpdateStatus: () => void;
+}) {
+  const history = [...(load.statusHistory ?? [])].reverse();
+  // A7: the backend lists what this user may do now; no button when nothing.
+  const canUpdateStatus = (load.nextStatuses?.length ?? 0) > 0;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+        {load.shipper && (
+          <DetailItem label="Shipper">
+            {load.shipper.name}
+            <span className="block text-xs text-base-content/50">{load.shipper.phone}</span>
+          </DetailItem>
+        )}
+        {load.broker !== undefined && (
+          <DetailItem label="Winning broker">
+            {load.broker ? (
+              <>
+                {load.broker.name}
+                <span className="block text-xs text-base-content/50">{load.broker.phone}</span>
+              </>
+            ) : (
+              "Open for quotes"
+            )}
+          </DetailItem>
+        )}
+        <DetailItem label="Lane">
+          <RouteLabel
+            origin={load.lane.originCity}
+            destination={load.lane.destinationCity}
+            note={load.lane.corridor ?? undefined}
+          />
+        </DetailItem>
+        <DetailItem label="Cargo">
+          {load.cargoDescription}
+          {load.cargoType && <span className="block text-xs text-base-content/50">{load.cargoType}</span>}
+        </DetailItem>
+        <DetailItem label="Weight">{formatQ(Number(load.weightQuintal))}</DetailItem>
+        <DetailItem label="Sell rate">{money(load.sellRate)}</DetailItem>
+        <DetailItem label="Shipper → broker payment">
+          <StatusBadge status={load.shipperPayStatus} />
+          {Number(load.shipperPaidAmount) > 0 && (
+            <span className="block text-xs text-base-content/50">{money(load.shipperPaidAmount)} paid</span>
+          )}
+        </DetailItem>
+        <DetailItem label="Posted">
+          {formatDateTime(load.createdAt)}
+          <span className="block text-xs text-base-content/50">
+            {load.postedVia === "agent" ? "By agent" : "Shipper app"}
+          </span>
+        </DetailItem>
+        {load.quoteCount !== undefined && (
+          <DetailItem label="Quotes">
+            {load.quoteCount === 0 ? "None yet" : `${load.quoteCount} received`}
+          </DetailItem>
+        )}
+      </dl>
+
+      <QuotesPanel load={load} onAccept={onAccept} />
+
+      <section>
+        <h4 className="mb-2 text-sm font-medium">Trip</h4>
+        {load.trip ? (
+          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+            {load.trip.truckPlate && (
+              <DetailItem label="Truck">
+                <span className="font-mono">{load.trip.truckPlate}</span>
+              </DetailItem>
+            )}
+            {load.trip.carrier && (
+              <DetailItem label="Carrier">
+                {load.trip.carrier.name}
+                <span className="block text-xs text-base-content/50">{load.trip.carrier.phone}</span>
+              </DetailItem>
+            )}
+            <DetailItem label="Departure">{formatDate(load.trip.departureDate)}</DetailItem>
+            <DetailItem label="Trip status">
+              <StatusBadge status={load.trip.status} />
+            </DetailItem>
+            {load.allocation && (
+              <>
+                <DetailItem label="Allocated">{formatQ(Number(load.allocation.allocatedQuintal))}</DetailItem>
+                <DetailItem label="Cost share">{money(load.allocation.costShare)}</DetailItem>
+                <DetailItem label="Platform fee">{money(load.allocation.platformFee)}</DetailItem>
+              </>
+            )}
+          </dl>
+        ) : (
+          <p className="text-sm text-base-content/50">Not allocated to a trip yet.</p>
+        )}
+      </section>
+
+      <section>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-medium">Status history</h4>
+          {canUpdateStatus && (
+            <Button size="sm" variant="ghost" onClick={onUpdateStatus}>
+              Update status
+            </Button>
+          )}
+        </div>
+        {history.length === 0 ? (
+          <p className="text-sm text-base-content/50">No status changes yet.</p>
+        ) : (
+          <ul className="timeline timeline-vertical timeline-compact">
+            {history.map((event, i) => (
+              <li key={`${event.status}-${event.at}`}>
+                {i > 0 && <hr />}
+                <div className="timeline-middle">
+                  <span
+                    className={`block size-2.5 rounded-full ${i === 0 ? "bg-primary" : "bg-base-content/30"}`}
+                  />
+                </div>
+                <div className="timeline-end mb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusBadge status={event.status} />
+                    <span className="text-xs text-base-content/50">
+                      {formatDateTime(event.at)} · {event.changedBy}
+                      {event.location && ` · ${event.location}`}
+                    </span>
+                  </div>
+                  {event.note && <p className="mt-1 text-sm">{event.note}</p>}
+                </div>
+                {i < history.length - 1 && <hr />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }

@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ui/form-field";
 import { Select } from "@/components/ui/select";
 import { formatETB } from "@/lib/format";
-import type { PayMethod } from "@/sample-data/settlement";
+
+type PayMethod = "bank" | "telebirr" | "cash";
 
 export type PaymentTarget = {
   id: string;

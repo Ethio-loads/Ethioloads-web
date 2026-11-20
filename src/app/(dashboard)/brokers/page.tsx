@@ -1,8 +1,10 @@
-import type { Metadata } from "next";
+import { RequireAuth } from "@/components/auth/require-auth";
 import { BrokersView } from "@/features/brokers/components/brokers-view";
 
-export const metadata: Metadata = { title: "Brokers" };
-
 export default function BrokersPage() {
-  return <BrokersView />;
+  return (
+    <RequireAuth roles={["admin"]}>
+      <BrokersView />
+    </RequireAuth>
+  );
 }
