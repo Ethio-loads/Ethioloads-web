@@ -20,7 +20,8 @@ export function useLogin() {
     },
     onSuccess: (data) => {
       saveSession({ token: data.token, user: data.user });
-      router.push("/dashboard");
+      // A9: brokers have their own portal; everyone else gets the console.
+      router.push(data.user.role === "broker" ? "/broker" : "/dashboard");
     },
     onError: () => {
       clearSession();
