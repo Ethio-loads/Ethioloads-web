@@ -17,6 +17,10 @@ import {
 } from "@/features/trips/components/allocate-load-modal";
 import { PullOffDialog, type PullOffTarget } from "@/features/trips/components/pull-off-dialog";
 import { addisToday, dayOf } from "@/features/trips/schemas";
+import { Tabs } from "@/components/layout/tabs";
+import { hasRole, useCurrentUser } from "@/features/auth/session";
+import { CommsPanel } from "@/features/comms/components/comms-panel";
+import { Button } from "@/components/ui/button";
 import { useLoad } from "../hooks";
 import type { Load } from "../types";
 import { UpdateStatusModal } from "./update-status-modal";
@@ -84,10 +88,24 @@ type LoadDetailProps = {
 
 const money = (value: string | null | undefined) => (value ? formatETB(Number(value)) : "—");
 
+// A8: the comms log is staff only (the backend returns 403 to anyone else).
+const DETAIL_TABS = [
+  { value: "details", label: "Details" },
+  { value: "comms", label: "Comms" },
+];
+
 export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
   const { data: load, isLoading, isError, error } = useLoad(loadId);
   const user = useCurrentUser();
   const [accepting, setAccepting] = useState<QuoteChain | null>(null);
+  const user = useCurrentUser();
+  const showComms = hasRole(user, "admin", "agent", "dispatcher");
+  const [tab, setTab] = useState("details");
+
+  function close() {
+    setTab("details");
+    onClose();
+  }
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [allocating, setAllocating] = useState<AllocatableLoad | null>(null);
   const [pullingOff, setPullingOff] = useState<PullOffTarget | null>(null);
@@ -99,7 +117,7 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
     <>
       <Modal
         open={loadId !== null}
-        onClose={onClose}
+        onClose={close}
         className="max-w-3xl"
         title={
           load && (
@@ -110,7 +128,7 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
           )
         }
         actions={
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
+          <button type="button" className="btn btn-ghost" onClick={close}>
             Close
           </button>
         }
@@ -122,6 +140,16 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
           </p>
         )}
         {load && actions && (
+        {load && !showComms && <LoadDetailBody load={load} onAccept={setAccepting} />}
+        {load && showComms && (
+          <Tabs tabs={DETAIL_TABS} value={tab} onChange={setTab}>
+            {tab === "comms" ? (
+              <CommsPanel loadId={load.id} />
+            ) : (
+              <LoadDetailBody load={load} onAccept={setAccepting} />
+            )}
+          </Tabs>
+        {load && (
           <LoadDetailBody
             load={load}
             onAccept={setAccepting}
