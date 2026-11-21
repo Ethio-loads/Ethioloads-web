@@ -6,8 +6,6 @@ import { Modal } from "@/components/feedback/modal";
 import { getErrorMessage } from "@/lib/api-client";
 import { formatDate, formatDateTime, formatETB, formatQ } from "@/lib/format";
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { useCurrentUser } from "@/features/auth/session";
 import type { User } from "@/features/auth/types";
 import { AcceptQuoteDialog, QuotesPanel } from "@/features/quotes/components/quotes-panel";
 import type { QuoteChain } from "@/features/quotes/types";
@@ -96,7 +94,6 @@ const DETAIL_TABS = [
 
 export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
   const { data: load, isLoading, isError, error } = useLoad(loadId);
-  const user = useCurrentUser();
   const [accepting, setAccepting] = useState<QuoteChain | null>(null);
   const user = useCurrentUser();
   const showComms = hasRole(user, "admin", "agent", "dispatcher");
@@ -112,6 +109,16 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
   const actions = load
     ? tripActions(load, user, { allocate: setAllocating, pullOff: setPullingOff })
     : null;
+
+  // A7 status updates + A5 trip actions; staff also get the A8 comms tab around it.
+  const body = load && actions && (
+    <LoadDetailBody
+      load={load}
+      onAccept={setAccepting}
+      onUpdateStatus={() => setUpdatingStatus(true)}
+      tripActions={actions}
+    />
+  );
 
   return (
     <>
@@ -139,23 +146,11 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
             {getErrorMessage(error)}
           </p>
         )}
-        {load && actions && (
-        {load && !showComms && <LoadDetailBody load={load} onAccept={setAccepting} />}
-        {load && showComms && (
+        {load && body && !showComms && body}
+        {load && body && showComms && (
           <Tabs tabs={DETAIL_TABS} value={tab} onChange={setTab}>
-            {tab === "comms" ? (
-              <CommsPanel loadId={load.id} />
-            ) : (
-              <LoadDetailBody load={load} onAccept={setAccepting} />
-            )}
+            {tab === "comms" ? <CommsPanel loadId={load.id} /> : body}
           </Tabs>
-        {load && (
-          <LoadDetailBody
-            load={load}
-            onAccept={setAccepting}
-            onUpdateStatus={() => setUpdatingStatus(true)}
-            tripActions={actions}
-          />
         )}
       </Modal>
 
