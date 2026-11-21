@@ -39,6 +39,8 @@ type FilterableTableProps<T> = {
   emptyAction?: ReactNode;
   /** Override the empty message shown when there are no rows at all */
   emptyMessage?: string;
+  /** Show only the first N matching rows with no pagination (e.g. a dashboard preview) */
+  limit?: number;
 };
 
 /** Card with search, status tabs, sortable table and pagination over in-memory rows. */
@@ -59,11 +61,14 @@ export function FilterableTable<T>({
   loading,
   emptyAction,
   emptyMessage,
+  limit,
 }: FilterableTableProps<T>) {
   const [tab, setTab] = useState(tabs?.[0]?.value ?? "");
   const [search, setSearch] = useState("");
   const [requestedPage, setPage] = useState(1);
-  const { itemsPerPage: pageSize } = usePreferences();
+  const { itemsPerPage } = usePreferences();
+  // With a limit there is only ever one page.
+  const pageSize = limit ?? itemsPerPage;
 
   const filtered = useMemo(() => {
     const match = tabs?.find((t) => t.value === tab)?.match ?? (() => true);
@@ -128,11 +133,19 @@ export function FilterableTable<T>({
         />
         {!loading && filtered.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-base-content/60">
-            <span>
-              Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filtered.length)} of{" "}
-              {filtered.length} {noun}
-            </span>
-            <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
+            {limit ? (
+              <span>
+                Latest {pageRows.length} of {filtered.length} {noun}
+              </span>
+            ) : (
+              <>
+                <span>
+                  Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, filtered.length)} of{" "}
+                  {filtered.length} {noun}
+                </span>
+                <Pagination page={page} pageCount={pageCount} onPageChange={setPage} />
+              </>
+            )}
           </div>
         )}
       </div>
