@@ -31,7 +31,13 @@ export const brokerNavItems: BrokerNavItem[] = [
     icon: MessageSquareQuote,
     title: "My quotes",
   },
-  { href: "/broker/loads", label: "My loads", shortLabel: "Loads", icon: Package, title: "My loads" },
+  {
+    href: "/broker/loads",
+    label: "My loads",
+    shortLabel: "Loads",
+    icon: Package,
+    title: "My loads"
+  },
 ];
 
 export function isBrokerNavItemActive(item: BrokerNavItem, pathname: string) {
