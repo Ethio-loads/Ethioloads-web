@@ -7,7 +7,6 @@ import { FilterableTable, type TableTab } from "@/components/data-display/filter
 import { StatCard } from "@/components/data-display/stat-card";
 import { StatusBadge } from "@/components/data-display/status-badge";
 import { RouteLabel, TwoLine } from "@/components/data-display/table-cells";
-import { Tabs } from "@/components/layout/tabs";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useCurrentUser } from "@/features/auth/session";
@@ -15,7 +14,7 @@ import { useLanes } from "@/features/lanes/hooks";
 import { getErrorMessage } from "@/lib/api-client";
 import { formatDate, formatETB, formatQ } from "@/lib/format";
 import { useLoads } from "../hooks";
-import type { Load, LoadStatus, LoadsScope } from "../types";
+import type { Load, LoadStatus } from "../types";
 import { LoadDetail } from "./load-detail";
 import { NewLoadModal } from "./new-load-modal";
 
@@ -109,23 +108,6 @@ const columns: Column<Load>[] = [
   },
 ];
 
-// Marketplace (broker, scope=market): the backend sends only the fields
-// needed to price a load — no shipper, broker, money or trip — so only show
-// the columns it fills.
-const MARKET_COLUMN_KEYS = new Set(["ref", "lane", "cargo", "status"]);
-const marketColumns = columns.filter((c) => MARKET_COLUMN_KEYS.has(c.key));
-
-const marketTabs: TableTab<Load>[] = [
-  { value: "all", label: "All", match: () => true },
-  { value: "posted", label: "No quotes yet", match: inStatus("posted") },
-  { value: "quoted", label: "Being quoted", match: inStatus("quoted") },
-];
-
-const scopeTabs: { value: LoadsScope; label: string }[] = [
-  { value: "market", label: "Marketplace" },
-  { value: "mine", label: "My loads" },
-];
-
 const searchText = (l: Load) => [
   l.referenceNo,
   l.shipper?.name,
@@ -137,18 +119,12 @@ const searchText = (l: Load) => [
 ];
 
 export function LoadsView() {
-  const user = useCurrentUser();
-  const isBroker = user?.role === "broker";
-  // Brokers land on the marketplace: that's where they find loads to quote.
-  const [brokerScope, setBrokerScope] = useState<LoadsScope>("market");
-  const scope: LoadsScope = isBroker ? brokerScope : "mine";
-  const market = scope === "market";
-
-  const { data, isLoading, isError, error } = useLoads(scope);
+  const { data, isLoading, isError, error } = useLoads();
   const lanes = useLanes();
   const [laneId, setLaneId] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
+  const user = useCurrentUser();
   const canPost = user !== null && CAN_POST_LOAD.has(user.role);
 
   const loads = data?.data ?? [];
@@ -166,16 +142,6 @@ export function LoadsView() {
         </p>
       )}
 
-      {isBroker && (
-        <Tabs
-          variant="segmented"
-          tabs={scopeTabs}
-          value={brokerScope}
-          onChange={(value) => setBrokerScope(value as LoadsScope)}
-        />
-      )}
-
-      {!market && (
       <section aria-label="Summary" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <StatCard
           label="Open for quotes"
@@ -202,18 +168,13 @@ export function LoadsView() {
           hint={`${count(inStatus("delivered"))} awaiting POD · ${count(inStatus("settled"))} settled`}
         />
       </section>
-      )}
 
       <FilterableTable
-        // Remount on scope change so the active tab, search and page reset.
-        key={scope}
-        title={market ? "Marketplace" : isBroker ? "My loads" : "All loads"}
+        title="All loads"
         subtitle={
           data && data.total > loads.length
             ? `Showing the newest ${loads.length} of ${data.total} loads`
-            : market
-              ? "Loads open for quotes — click one to send your price"
-              : "Click a load to see its status history"
+            : "Click a load to see its status history"
         }
         actions={
           canPost && (
@@ -224,11 +185,11 @@ export function LoadsView() {
           )
         }
         rows={loads}
-        columns={market ? marketColumns : columns}
+        columns={columns}
         getRowId={(l) => l.id}
         searchText={searchText}
-        searchPlaceholder={market ? "Search ref, city, cargo…" : "Search ref, shipper, broker, cargo…"}
-        tabs={market ? marketTabs : tabs}
+        searchPlaceholder="Search ref, shipper, broker, cargo…"
+        tabs={tabs}
         filter={laneId ? (l) => l.lane.id === laneId : undefined}
         filters={
           <Select
@@ -246,15 +207,7 @@ export function LoadsView() {
         onRowClick={(l) => setSelectedId(l.id)}
         noun="loads"
         loading={isLoading}
-        emptyMessage={
-          loads.length === 0
-            ? market
-              ? "No loads open for quotes right now"
-              : isBroker
-                ? "You haven't won any loads yet"
-                : "No loads posted yet"
-            : undefined
-        }
+        emptyMessage={loads.length === 0 ? "No loads posted yet" : undefined}
       />
 
       <LoadDetail loadId={selectedId} onClose={() => setSelectedId(null)} />
