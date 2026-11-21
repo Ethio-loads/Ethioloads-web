@@ -31,8 +31,8 @@ export function Card({
       {(title || actions) && (
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            {title && <h2 className="font-medium">{title}</h2>}
-            {subtitle && <p className="text-xs opacity-60">{subtitle}</p>}
+            {title && <h2 className="text-base font-semibold tracking-tight sm:text-lg">{title}</h2>}
+            {subtitle && <p className="mt-0.5 text-xs opacity-60 sm:text-sm">{subtitle}</p>}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </div>

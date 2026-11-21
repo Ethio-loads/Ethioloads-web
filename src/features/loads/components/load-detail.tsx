@@ -6,8 +6,17 @@ import { Modal } from "@/components/feedback/modal";
 import { getErrorMessage } from "@/lib/api-client";
 import { formatDate, formatDateTime, formatETB, formatQ } from "@/lib/format";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { useCurrentUser } from "@/features/auth/session";
+import type { User } from "@/features/auth/types";
 import { AcceptQuoteDialog, QuotesPanel } from "@/features/quotes/components/quotes-panel";
 import type { QuoteChain } from "@/features/quotes/types";
+import {
+  AllocateLoadModal,
+  type AllocatableLoad,
+} from "@/features/trips/components/allocate-load-modal";
+import { PullOffDialog, type PullOffTarget } from "@/features/trips/components/pull-off-dialog";
+import { addisToday, dayOf } from "@/features/trips/schemas";
 import { Tabs } from "@/components/layout/tabs";
 import { hasRole, useCurrentUser } from "@/features/auth/session";
 import { CommsPanel } from "@/features/comms/components/comms-panel";
@@ -15,6 +24,62 @@ import { Button } from "@/components/ui/button";
 import { useLoad } from "../hooks";
 import type { Load } from "../types";
 import { UpdateStatusModal } from "./update-status-modal";
+
+const STAFF_ROLES = new Set(["admin", "agent", "dispatcher"]);
+// These mirror the backend rules only to decide which buttons to show; the
+// backend re-checks everything.
+const ALLOCATABLE_STATUSES = new Set(["posted", "quoted", "booked"]);
+const PULLABLE_TRIP_STATUSES = new Set(["open", "filling", "full"]);
+
+type TripActions = {
+  /** null when this user can't allocate this load */
+  allocate: (() => void) | null;
+  /** null when there is nothing to pull off; disabledReason set when not yet allowed */
+  pullOff: { onClick: () => void; disabledReason?: string } | null;
+};
+
+function tripActions(
+  load: Load,
+  user: User | null,
+  open: { allocate: (l: AllocatableLoad) => void; pullOff: (t: PullOffTarget) => void },
+): TripActions {
+  const isStaff = !!user && STAFF_ROLES.has(user.role);
+  const isBroker = user?.role === "broker";
+
+  // A broker's own load comes in the full view (trip: null | {...}); a
+  // marketplace load has no trip field at all, so it is never allocatable here.
+  const canAllocate =
+    load.trip === null &&
+    ALLOCATABLE_STATUSES.has(load.status) &&
+    ((isStaff && !!load.broker) || isBroker);
+
+  const trip = load.trip;
+  let pullOff: TripActions["pullOff"] = null;
+  if ((isStaff || isBroker) && load.status === "allocated" && trip?.id && PULLABLE_TRIP_STATUSES.has(trip.status)) {
+    const target = { tripId: trip.id, loadId: load.id, referenceNo: load.referenceNo };
+    const departurePassed = dayOf(trip.departureDate) < addisToday();
+    pullOff = {
+      onClick: () => open.pullOff(target),
+      disabledReason:
+        isBroker && !departurePassed
+          ? `You can pull it off once the departure date (${formatDate(trip.departureDate)}) has passed`
+          : undefined,
+    };
+  }
+
+  return {
+    allocate: canAllocate
+      ? () =>
+          open.allocate({
+            id: load.id,
+            referenceNo: load.referenceNo,
+            weightQuintal: load.weightQuintal,
+            lane: load.lane,
+          })
+      : null,
+    pullOff,
+  };
+}
 
 type LoadDetailProps = {
   loadId: string | null;
@@ -31,6 +96,7 @@ const DETAIL_TABS = [
 
 export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
   const { data: load, isLoading, isError, error } = useLoad(loadId);
+  const user = useCurrentUser();
   const [accepting, setAccepting] = useState<QuoteChain | null>(null);
   const user = useCurrentUser();
   const showComms = hasRole(user, "admin", "agent", "dispatcher");
@@ -41,6 +107,11 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
     onClose();
   }
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [allocating, setAllocating] = useState<AllocatableLoad | null>(null);
+  const [pullingOff, setPullingOff] = useState<PullOffTarget | null>(null);
+  const actions = load
+    ? tripActions(load, user, { allocate: setAllocating, pullOff: setPullingOff })
+    : null;
 
   return (
     <>
@@ -68,6 +139,7 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
             {getErrorMessage(error)}
           </p>
         )}
+        {load && actions && (
         {load && !showComms && <LoadDetailBody load={load} onAccept={setAccepting} />}
         {load && showComms && (
           <Tabs tabs={DETAIL_TABS} value={tab} onChange={setTab}>
@@ -82,6 +154,7 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
             load={load}
             onAccept={setAccepting}
             onUpdateStatus={() => setUpdatingStatus(true)}
+            tripActions={actions}
           />
         )}
       </Modal>
@@ -94,6 +167,8 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
         load={updatingStatus && load ? load : null}
         onClose={() => setUpdatingStatus(false)}
       />
+      <AllocateLoadModal load={allocating} onClose={() => setAllocating(null)} />
+      <PullOffDialog target={pullingOff} onClose={() => setPullingOff(null)} />
     </>
   );
 }
@@ -102,10 +177,12 @@ function LoadDetailBody({
   load,
   onAccept,
   onUpdateStatus,
+  tripActions,
 }: {
   load: Load;
   onAccept: (chain: QuoteChain) => void;
   onUpdateStatus: () => void;
+  tripActions: TripActions;
 }) {
   const history = [...(load.statusHistory ?? [])].reverse();
   // A7: the backend lists what this user may do now; no button when nothing.
@@ -144,18 +221,23 @@ function LoadDetailBody({
           {load.cargoType && <span className="block text-xs text-base-content/50">{load.cargoType}</span>}
         </DetailItem>
         <DetailItem label="Weight">{formatQ(Number(load.weightQuintal))}</DetailItem>
-        <DetailItem label="Sell rate">{money(load.sellRate)}</DetailItem>
-        <DetailItem label="Shipper → broker payment">
-          <StatusBadge status={load.shipperPayStatus} />
-          {Number(load.shipperPaidAmount) > 0 && (
-            <span className="block text-xs text-base-content/50">{money(load.shipperPaidAmount)} paid</span>
-          )}
-        </DetailItem>
+        {/* Absent in a broker's marketplace view (see Load type): hide, don't show "—". */}
+        {load.sellRate !== undefined && <DetailItem label="Sell rate">{money(load.sellRate)}</DetailItem>}
+        {load.shipperPayStatus !== undefined && (
+          <DetailItem label="Shipper → broker payment">
+            <StatusBadge status={load.shipperPayStatus} />
+            {Number(load.shipperPaidAmount) > 0 && (
+              <span className="block text-xs text-base-content/50">{money(load.shipperPaidAmount)} paid</span>
+            )}
+          </DetailItem>
+        )}
         <DetailItem label="Posted">
           {formatDateTime(load.createdAt)}
-          <span className="block text-xs text-base-content/50">
-            {load.postedVia === "agent" ? "By agent" : "Shipper app"}
-          </span>
+          {load.postedVia !== undefined && (
+            <span className="block text-xs text-base-content/50">
+              {load.postedVia === "agent" ? "By agent" : "Shipper app"}
+            </span>
+          )}
         </DetailItem>
         {load.quoteCount !== undefined && (
           <DetailItem label="Quotes">
@@ -166,8 +248,31 @@ function LoadDetailBody({
 
       <QuotesPanel load={load} onAccept={onAccept} />
 
+      {load.trip !== undefined && (
       <section>
-        <h4 className="mb-2 text-sm font-medium">Trip</h4>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h4 className="text-sm font-medium">Trip</h4>
+          {tripActions.allocate && (
+            <Button size="sm" onClick={tripActions.allocate}>
+              Put on a trip
+            </Button>
+          )}
+          {tripActions.pullOff && (
+            <div className="flex flex-col items-end gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={tripActions.pullOff.onClick}
+                disabled={!!tripActions.pullOff.disabledReason}
+              >
+                Pull off trip
+              </Button>
+              {tripActions.pullOff.disabledReason && (
+                <span className="text-xs text-base-content/50">{tripActions.pullOff.disabledReason}</span>
+              )}
+            </div>
+          )}
+        </div>
         {load.trip ? (
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
             {load.trip.truckPlate && (
@@ -197,7 +302,9 @@ function LoadDetailBody({
           <p className="text-sm text-base-content/50">Not allocated to a trip yet.</p>
         )}
       </section>
+      )}
 
+      {load.statusHistory !== undefined && (
       <section>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-sm font-medium">Status history</h4>
@@ -235,6 +342,7 @@ function LoadDetailBody({
           </ul>
         )}
       </section>
+      )}
     </div>
   );
 }

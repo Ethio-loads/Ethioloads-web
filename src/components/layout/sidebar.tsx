@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { LogOut, PanelLeftClose, PanelLeftOpen, Settings, Truck, X } from "lucide-react";
 import { isNavItemActive, navGroups } from "@/config/navigation";
 import { clearSession } from "@/features/auth/session";
@@ -62,22 +63,51 @@ function closeMobileSidebar() {
   setMobileSidebarOpen(false);
 }
 
+// ---- Floating tooltip for the collapsed rail ----
+// Rendered on <body> with fixed positioning so the scrolling menu can't clip it
+// (CSS tooltips live inside the scroll area and get cut off).
+
+type Tip = { label: string; top: number; left: number };
+
+function RailTooltip({ tip }: { tip: Tip | null }) {
+  if (!tip) return null;
+  return createPortal(
+    <div
+      aria-hidden
+      className="pointer-events-none fixed z-50 -translate-y-1/2 rounded-field bg-neutral px-2.5 py-1 text-xs font-medium whitespace-nowrap text-neutral-content shadow-sm"
+      style={{ top: tip.top, left: tip.left }}
+    >
+      {tip.label}
+    </div>,
+    document.body,
+  );
+}
+
 // ---- Sidebar ----
 
-const itemBase =
-  "flex h-11 w-full items-center gap-3 rounded-2xl px-3.5 text-base-content/60 transition-colors hover:bg-base-200 hover:text-base-content";
-const activeClass = "bg-base-200 text-primary";
+const panel = "rounded-box bg-base-100 p-2";
+const activeClass =
+  "bg-primary text-primary-content hover:bg-primary hover:text-primary-content";
 
 type SidebarItemProps = {
   label: string;
-  expanded: boolean;
+  /** Show/hide the floating tooltip; undefined when labels are visible. */
+  onTip?: (label: string | null, target?: HTMLElement) => void;
+  className?: string;
   children: ReactNode;
 };
 
-/** Shows a tooltip with the label only on the collapsed desktop rail. */
-function SidebarItem({ label, expanded, children }: SidebarItemProps) {
+/** On the collapsed desktop rail, hovering or focusing an item shows its label. */
+function SidebarItem({ label, onTip, className, children }: SidebarItemProps) {
+  if (!onTip) return <li className={className}>{children}</li>;
   return (
-    <li className={expanded ? undefined : "md:tooltip md:tooltip-right"} data-tip={label}>
+    <li
+      className={className}
+      onPointerEnter={(e) => onTip(label, e.currentTarget)}
+      onPointerLeave={() => onTip(null)}
+      onFocus={(e) => onTip(label, e.currentTarget)}
+      onBlur={() => onTip(null)}
+    >
       {children}
     </li>
   );
@@ -85,17 +115,37 @@ function SidebarItem({ label, expanded, children }: SidebarItemProps) {
 
 /**
  * Below md: an off-canvas drawer opened from the navbar menu button, always showing labels.
- * md and up: a sticky rail that collapses to icons (remembered per browser).
+ * md and up: a sticky rail of floating panels that collapses to round icons
+ * (remembered per browser). The menu scrolls if the window is too short, so icons
+ * never run into the bottom panel.
  */
 export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
   const expanded = useSidebarExpanded();
   const open = useMobileSidebarOpen();
+  const [tip, setTip] = useState<Tip | null>(null);
 
   // "md:" variants only apply to the desktop rail; the drawer always looks expanded.
   const collapsed = (classes: string) => (expanded ? "" : classes);
   const labelClass = `truncate text-sm font-medium ${collapsed("md:sr-only")}`;
+  const itemBase = `flex h-11 w-full items-center gap-3 rounded-full px-3.5 text-base-content/60 transition-colors hover:bg-base-200 hover:text-base-content ${collapsed(
+    "md:mx-auto md:size-10 md:justify-center md:px-0",
+  )}`;
+
+  const showTip = useCallback((label: string | null, target?: HTMLElement) => {
+    // Only the collapsed desktop rail hides labels; the mobile drawer shows them.
+    if (!label || !target || !window.matchMedia("(min-width: 768px)").matches) {
+      setTip(null);
+      return;
+    }
+    const rect = target.getBoundingClientRect();
+    setTip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
+  }, []);
+  const onTip = expanded ? undefined : showTip;
+
+  // A tooltip left over from the collapsed rail would point at nothing.
+  const visibleTip = expanded ? null : tip;
 
   useEffect(() => {
     if (!open) return;
@@ -122,6 +172,8 @@ export function Sidebar() {
     router.push("/");
   }
 
+  const settingsActive = pathname.startsWith("/settings");
+
   return (
     <>
       {open && (
@@ -134,62 +186,48 @@ export function Sidebar() {
 
       <aside
         id="app-sidebar"
-        className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-72 max-w-[85vw] shrink-0 flex-col gap-6 bg-base-100 px-4 py-6 transition-[translate,visibility] duration-200 md:sticky md:top-0 md:z-auto md:max-w-none md:translate-x-0 md:transition-[width] ${
+        className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-72 max-w-[85vw] shrink-0 flex-col gap-3 bg-base-200 p-3 transition-[translate,visibility] duration-200 md:sticky md:top-0 md:z-auto md:max-w-none md:translate-x-0 md:bg-transparent md:py-4 md:pr-0 md:pl-4 md:transition-[width] ${
           open ? "translate-x-0" : "invisible -translate-x-full md:visible"
-        } ${expanded ? "md:w-60" : "md:w-20"}`}
+        } ${expanded ? "md:w-64" : "md:w-[5.25rem]"}`}
       >
-        <div
-          className={`flex items-center justify-between gap-2 ${collapsed("md:flex-col md:justify-start")}`}
-        >
+        {/* Brand (+ close button in the mobile drawer) */}
+        <div className={`${panel} flex items-center justify-between gap-2 ${collapsed("md:justify-center")}`}>
           <Link
             href="/dashboard"
             onClick={closeMobileSidebar}
-            className={`flex items-center gap-2 px-2 text-primary ${collapsed("md:flex-col md:gap-1 md:px-0")}`}
+            className="flex min-w-0 items-center gap-2.5"
             aria-label="Ethio Load home"
           >
-            <Truck className="size-7 shrink-0" aria-hidden />
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-content">
+              <Truck className="size-5" aria-hidden />
+            </span>
             <span
               className={`text-lg font-semibold tracking-tight whitespace-nowrap ${collapsed("md:hidden")}`}
             >
               Ethio Load
             </span>
-            {!expanded && (
-              <span className="hidden text-[10px] font-bold tracking-widest md:inline">E-LOAD</span>
-            )}
           </Link>
 
           <button
             type="button"
-            className="btn btn-ghost btn-sm btn-square text-base-content/60 md:hidden"
+            className="btn btn-ghost btn-circle btn-sm text-base-content/60 md:hidden"
             aria-label="Close menu"
             onClick={closeMobileSidebar}
           >
             <X className="size-5" aria-hidden />
           </button>
-
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm btn-square hidden text-base-content/60 md:inline-flex"
-            aria-label={expanded ? "Collapse sidebar" : "Expand sidebar"}
-            aria-expanded={expanded}
-            aria-controls="app-sidebar"
-            onClick={() => writeExpanded(!expanded)}
-          >
-            {expanded ? (
-              <PanelLeftClose className="size-5" aria-hidden />
-            ) : (
-              <PanelLeftOpen className="size-5" aria-hidden />
-            )}
-          </button>
         </div>
 
-        {/* No scrolling on the collapsed rail: overflow would clip its tooltips. */}
+        {/* Scrolls when the window is too short; the scrollbar is hidden on the narrow rail. */}
         <nav
           aria-label="Main"
-          className={`-mx-4 flex-1 overflow-y-auto px-4 ${collapsed("md:mx-0 md:overflow-visible md:px-0")}`}
+          onScroll={() => setTip(null)}
+          className={`${panel} min-h-0 flex-1 overflow-x-hidden overflow-y-auto py-3 ${collapsed(
+            "md:py-2 md:[scrollbar-width:none] md:[&::-webkit-scrollbar]:hidden",
+          )}`}
         >
-          <div className="flex flex-col gap-5">
-            {navGroups.map((group) => {
+          <div className={`flex flex-col gap-4 ${collapsed("md:gap-2")}`}>
+            {navGroups.map((group, index) => {
               const headingId = `nav-group-${group.label.replace(/\W+/g, "-").toLowerCase()}`;
               return (
                 <section key={group.label} aria-labelledby={headingId}>
@@ -199,7 +237,7 @@ export function Sidebar() {
                   >
                     {group.label}
                   </h2>
-                  {!expanded && (
+                  {!expanded && index > 0 && (
                     <hr
                       className="mx-auto mb-2 hidden w-6 border-base-content/10 md:block"
                       aria-hidden
@@ -215,7 +253,7 @@ export function Sidebar() {
                         <SidebarItem
                           key={item.href}
                           label={badge ? `${item.label} (${badge.value})` : item.label}
-                          expanded={expanded}
+                          onTip={onTip}
                         >
                           <Link
                             href={item.href}
@@ -227,9 +265,9 @@ export function Sidebar() {
                               <Icon className="size-5" aria-hidden />
                               {badge && !expanded && (
                                 <span
-                                  className={`absolute -top-1 -right-1 hidden size-2 rounded-full ring-2 ring-base-100 md:block ${
-                                    attention ? "bg-warning" : "bg-base-content/30"
-                                  }`}
+                                  className={`absolute -top-1 -right-1 hidden size-2 rounded-full ring-2 md:block ${
+                                    active ? "ring-primary" : "ring-base-100"
+                                  } ${attention ? "bg-warning" : "bg-base-content/30"}`}
                                   aria-hidden
                                 />
                               )}
@@ -237,8 +275,12 @@ export function Sidebar() {
                             <span className={labelClass}>{item.label}</span>
                             {badge && (
                               <span
-                                className={`badge badge-sm ml-auto ${collapsed("md:hidden")} ${
-                                  attention ? "badge-warning badge-soft" : "badge-ghost"
+                                className={`badge badge-sm ml-auto rounded-full border-none ${collapsed("md:hidden")} ${
+                                  active
+                                    ? "bg-primary-content/20 text-primary-content"
+                                    : attention
+                                      ? "badge-warning badge-soft"
+                                      : "bg-base-200 text-base-content/70"
                                 }`}
                               >
                                 {badge.value}
@@ -259,19 +301,43 @@ export function Sidebar() {
           </div>
         </nav>
 
-        <ul className="flex flex-col gap-1 border-t border-base-content/10 pt-4">
-          <SidebarItem label="Settings" expanded={expanded}>
+        <ul className={`${panel} flex flex-col gap-1`}>
+          {/* Desktop only: the mobile drawer has its own close button */}
+          <SidebarItem
+            label={expanded ? "Collapse sidebar" : "Expand sidebar"}
+            onTip={onTip}
+            className="hidden md:block"
+          >
+            <button
+              type="button"
+              className={itemBase}
+              aria-expanded={expanded}
+              aria-controls="app-sidebar"
+              onClick={() => {
+                setTip(null);
+                writeExpanded(!expanded);
+              }}
+            >
+              {expanded ? (
+                <PanelLeftClose className="size-5 shrink-0" aria-hidden />
+              ) : (
+                <PanelLeftOpen className="size-5 shrink-0" aria-hidden />
+              )}
+              <span className={labelClass}>{expanded ? "Collapse sidebar" : "Expand sidebar"}</span>
+            </button>
+          </SidebarItem>
+          <SidebarItem label="Settings" onTip={onTip}>
             <Link
               href="/settings"
               onClick={closeMobileSidebar}
-              aria-current={pathname.startsWith("/settings") ? "page" : undefined}
-              className={`${itemBase} ${pathname.startsWith("/settings") ? activeClass : ""}`}
+              aria-current={settingsActive ? "page" : undefined}
+              className={`${itemBase} ${settingsActive ? activeClass : ""}`}
             >
               <Settings className="size-5 shrink-0" aria-hidden />
               <span className={labelClass}>Settings</span>
             </Link>
           </SidebarItem>
-          <SidebarItem label="Log out" expanded={expanded}>
+          <SidebarItem label="Log out" onTip={onTip}>
             <button type="button" className={itemBase} onClick={logout}>
               <LogOut className="size-5 shrink-0" aria-hidden />
               <span className={labelClass}>Log out</span>
@@ -279,6 +345,8 @@ export function Sidebar() {
           </SidebarItem>
         </ul>
       </aside>
+
+      <RailTooltip tip={visibleTip} />
     </>
   );
 }

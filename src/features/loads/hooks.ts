@@ -2,17 +2,19 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createLoad, getLoad, listLoads, listShipperOptions, updateLoadStatus } from "./api";
-import type { CreateLoadInput, UpdateLoadStatusInput } from "./types";
+import type { CreateLoadInput, LoadsScope, UpdateLoadStatusInput } from "./types";
 
 const LOADS_KEY = ["loads"] as const;
 // Same key as features/trips/hooks.ts: a load's move can change its trip's status.
 const TRIPS_KEY = ["trips"] as const;
 
-export function useLoads() {
+export function useLoads(scope: LoadsScope = "mine") {
   return useQuery({
-    queryKey: LOADS_KEY,
+    // Under LOADS_KEY so every invalidateQueries({ queryKey: ["loads"] }) —
+    // e.g. after a quote is sent — refreshes both lists.
+    queryKey: [...LOADS_KEY, "list", scope],
     // The backend caps take at 100; the table pages through these in memory.
-    queryFn: () => listLoads({ take: 100 }),
+    queryFn: () => listLoads({ scope, take: 100 }),
   });
 }
 

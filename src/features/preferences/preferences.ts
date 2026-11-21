@@ -1,27 +1,13 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { PREFERENCES_KEY } from "./theme-script";
+import { DEFAULT_THEME, PREFERENCES_KEY, isThemeName, type ThemeName } from "./theme-script";
 
 // Per-browser display preferences (theme, table page size, density).
 // Kept in localStorage: they are personal conveniences, not platform settings.
 
-export const THEMES = [
-  { value: "ethioload", label: "Ethio Load" },
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-  { value: "night", label: "Night" },
-  { value: "dim", label: "Dim" },
-  { value: "business", label: "Business" },
-  { value: "nord", label: "Nord" },
-  { value: "corporate", label: "Corporate" },
-  { value: "emerald", label: "Emerald" },
-  { value: "winter", label: "Winter" },
-  { value: "lofi", label: "Lo-Fi" },
-] as const;
-
-export type ThemeName = (typeof THEMES)[number]["value"];
+// The theme list lives in theme-script.ts so the first-paint script can check it too.
+export { THEMES, type ThemeName } from "./theme-script";
 export const PAGE_SIZES = [5, 10, 20, 50] as const;
 export type TableDensity = "comfortable" | "compact";
 
@@ -32,7 +18,7 @@ export type Preferences = {
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
-  theme: "ethioload",
+  theme: DEFAULT_THEME,
   itemsPerPage: 10,
   tableDensity: "comfortable",
 };
@@ -52,7 +38,10 @@ function read(): Preferences {
   if (raw !== cachedRaw) {
     cachedRaw = raw;
     try {
-      cached = { ...DEFAULT_PREFERENCES, ...(raw ? JSON.parse(raw) : {}) };
+      const saved: Partial<Preferences> = raw ? JSON.parse(raw) : {};
+      cached = { ...DEFAULT_PREFERENCES, ...saved };
+      // A theme that was removed from the list falls back to the default.
+      if (!isThemeName(cached.theme)) cached = { ...cached, theme: DEFAULT_THEME };
     } catch {
       cached = DEFAULT_PREFERENCES;
     }
@@ -61,9 +50,7 @@ function read(): Preferences {
 }
 
 export function applyTheme(theme: ThemeName) {
-  // "system": no attribute, so daisyUI follows prefers-color-scheme.
-  if (theme === "system") document.documentElement.removeAttribute("data-theme");
-  else document.documentElement.setAttribute("data-theme", theme);
+  document.documentElement.setAttribute("data-theme", theme);
 }
 
 export function updatePreferences(patch: Partial<Preferences>) {

@@ -56,6 +56,12 @@ export type StatusEvent = {
   at: string;
 };
 
+/**
+ * A broker looking at a load they haven't won (GET /loads?scope=market, and
+ * GET /loads/:id on an open load) gets the reduced marketplace view
+ * (toMarketLoadDto): only id, referenceNo, status, cargo, weight, createdAt
+ * and lane. Every other field below is then absent.
+ */
 export type Load = {
   id: string;
   referenceNo: string;
@@ -63,17 +69,17 @@ export type Load = {
   cargoDescription: string;
   cargoType: string | null;
   weightQuintal: string;
-  postedVia: string;
+  postedVia?: string;
   createdAt: string;
   lane: LoadLane;
-  sellRate: string | null;
-  shipperPayStatus: PayStatus;
-  shipperPaidAmount: string;
+  sellRate?: string | null;
+  shipperPayStatus?: PayStatus;
+  shipperPaidAmount?: string;
   shipper?: PartyRef;
   broker?: PartyRef | null;
   quoteCount?: number;
   allocation?: LoadAllocation | null;
-  trip: LoadTrip | null;
+  trip?: LoadTrip | null;
   /** Only on GET /loads/:id */
   statusHistory?: StatusEvent[];
   /**
@@ -90,7 +96,14 @@ export type UpdateLoadStatusInput = {
   note?: string;
 };
 
+/**
+ * "mine" (default): your own loads; for a broker, only loads they won.
+ * "market": loads still open for quotes (no broker, posted or quoted).
+ */
+export type LoadsScope = "mine" | "market";
+
 export type LoadsListParams = {
+  scope?: LoadsScope;
   status?: LoadStatus;
   laneId?: string;
   take?: number;
