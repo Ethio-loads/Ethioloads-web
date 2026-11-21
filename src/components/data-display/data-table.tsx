@@ -77,7 +77,7 @@ export function DataTable<T>({
   return (
     <div className="overflow-x-auto rounded-box border border-base-300/60 bg-base-100">
       <table className="table">
-        <thead className="sticky top-0 z-10 bg-base-100/95 backdrop-blur supports-[backdrop-filter]:bg-base-100/75">
+        <thead className="sticky top-0 z-10 bg-base-200/90 backdrop-blur supports-[backdrop-filter]:bg-base-200/75">
           <tr className="border-b border-base-300/60">
             {columns.map((col) => {
               const sortable = Boolean(col.sortValue);
@@ -95,7 +95,7 @@ export function DataTable<T>({
                         : "none"
                   }
                   className={[
-                    "text-xs font-medium uppercase tracking-wide text-base-content/50",
+                    "text-xs font-medium text-base-content/60",
                     sortable && "cursor-pointer select-none hover:text-base-content/80",
                     active && "text-base-content/80",
                     col.className,

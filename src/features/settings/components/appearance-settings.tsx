@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Monitor } from "lucide-react";
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
@@ -16,19 +16,6 @@ import { SettingRow } from "./settings-section";
 
 /** Mini preview rendered in the theme's own colors. */
 function ThemePreview({ theme }: { theme: string }) {
-  if (theme === "system") {
-    return (
-      // Half Ethio Load light, half daisyUI dark: the two themes "System" switches between.
-      <div className="flex h-16 overflow-hidden rounded-field">
-        <div data-theme="ethioload" className="flex flex-1 items-center justify-end bg-base-200 pr-1">
-          <Monitor className="size-5 text-primary" aria-hidden />
-        </div>
-        <div data-theme="dark" className="flex flex-1 items-center pl-1 bg-base-200">
-          <Monitor className="size-5 text-primary" aria-hidden />
-        </div>
-      </div>
-    );
-  }
   return (
     <div data-theme={theme} className="flex h-16 overflow-hidden rounded-field bg-base-200">
       <div className="w-1/4 bg-base-300" />

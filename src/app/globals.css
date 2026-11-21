@@ -1,8 +1,9 @@
 @import "tailwindcss";
 @plugin "daisyui" {
-  /* daisyUI built-ins users can pick in Settings → Appearance. The default is the
-     "ethioload" brand theme below. Keep in sync with THEMES in preferences.ts. */
-  themes: light, dark --prefersdark, night, dim, business, nord, corporate, emerald, winter, lofi;
+  /* daisyUI built-ins users can pick in Settings → Appearance, next to the two
+     brand themes below ("ethioload" is the default). Keep in sync with THEMES
+     in features/preferences/theme-script.ts. */
+  themes: night, dim, corporate;
 }
 
 /*
@@ -53,6 +54,58 @@
   --border: 1px;
   --depth: 0;
   --noise: 0;
+}
+
+/*
+ * Ethio Load Orange: same layout, warm orange accent on light grey surfaces.
+ * Picked in Settings → Appearance; teal "ethioload" stays the default.
+ */
+@plugin "daisyui/theme" {
+  name: "ethioload-orange";
+  default: false;
+  color-scheme: light;
+
+  --color-primary: #ea580c;
+  --color-primary-content: #ffffff;
+  --color-secondary: #f3f3f1;
+  --color-secondary-content: #1c1c1c;
+  --color-accent: #ffe6d6;
+  --color-accent-content: #9a3412;
+
+  --color-base-100: #ffffff;
+  --color-base-200: #f1f1ef;
+  --color-base-300: #e5e5e2;
+  --color-base-content: #1c1c1c;
+
+  --color-neutral: #1f1f1f;
+  --color-neutral-content: #ffffff;
+
+  --color-success: #16a34a;
+  --color-success-content: #ffffff;
+  --color-error: #dc2626;
+  --color-error-content: #ffffff;
+  --color-warning: #f59e0b;
+  --color-warning-content: #1c1c1c;
+  --color-info: #2563eb;
+  --color-info-content: #ffffff;
+
+  --radius-selector: 1rem;
+  --radius-field: 0.875rem;
+  --radius-box: 1.5rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* Diagonal stripes for the unused part of a bar (capacity left, etc.). */
+@utility bg-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in oklab, currentColor 18%, transparent) 0 2px,
+    transparent 2px 7px
+  );
 }
 
 @theme inline {

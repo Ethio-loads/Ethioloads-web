@@ -15,7 +15,7 @@ export default function DashboardLayout({ children }: { children: ReactNode }) {
           <div className="flex min-w-0 flex-1 flex-col">
             <Navbar />
             <PendingBrokerBanner />
-            <main className="flex-1 px-3 pb-6 sm:px-4">{children}</main>
+            <main className="flex-1 px-4 pb-6 sm:px-6">{children}</main>
           </div>
         </div>
       </KeepBrokersOut>

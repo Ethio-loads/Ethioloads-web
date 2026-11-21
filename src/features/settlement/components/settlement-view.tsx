@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Banknote, HandCoins } from "lucide-react";
+import { Tabs } from "@/components/layout/tabs";
 import type { Column } from "@/components/data-display/data-table";
 import { FilterableTable } from "@/components/data-display/filterable-table";
 import { StatCard } from "@/components/data-display/stat-card";
@@ -22,10 +23,29 @@ type PayTarget = PayoutTarget | ChargeTarget;
 
 const etb = (v: string | number) => Number(v);
 
+type SettlementTab = "payouts" | "charges";
+
+/** Tab text with how many rows are still unpaid or partial. */
+function TabLabel({ icon, label, open }: { icon: ReactNode; label: string; open: number }) {
+  return (
+    <span className="flex items-center gap-1.5 whitespace-nowrap">
+      {icon}
+      {label}
+      {open > 0 && (
+        <span className="badge badge-sm badge-warning badge-soft rounded-full">
+          {open}
+          <span className="sr-only"> unpaid or partial</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function SettlementView() {
   const payouts = usePayouts();
   const charges = useCharges();
   const [target, setTarget] = useState<PayTarget | null>(null);
+  const [tab, setTab] = useState<SettlementTab>("payouts");
 
   const payoutRows = payouts.data?.data ?? [];
   const chargeRows = charges.data?.data ?? [];
@@ -154,32 +174,61 @@ export function SettlementView() {
         </p>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <FilterableTable
-          title="Carrier payouts"
-          subtitle="Amount owed per trip. Created automatically from allocations."
-          rows={payoutRows}
-          columns={payoutColumns}
-          getRowId={(r) => r.id}
-          searchText={(r) => [r.trip.carrier.name, r.trip.truckPlate]}
-          searchPlaceholder="Search carrier or plate…"
-          noun="payouts"
-          loading={payouts.isLoading}
-          emptyMessage="No payouts yet"
-        />
-        <FilterableTable
-          title="Broker charges"
-          subtitle="Cost share + platform fee owed by brokers."
-          rows={chargeRows}
-          columns={chargeColumns}
-          getRowId={(r) => r.id}
-          searchText={(r) => [r.broker.name, r.allocation.load.referenceNo]}
-          searchPlaceholder="Search broker or load…"
-          noun="charges"
-          loading={charges.isLoading}
-          emptyMessage="No charges yet"
-        />
-      </div>
+      {/* One table at a time, full width */}
+      <Tabs
+        tabs={[
+          {
+            value: "payouts",
+            label: (
+              <TabLabel
+                icon={<HandCoins className="size-4" aria-hidden />}
+                label="Carrier payouts"
+                open={payoutRows.filter((r) => r.status !== "paid").length}
+              />
+            ),
+          },
+          {
+            value: "charges",
+            label: (
+              <TabLabel
+                icon={<Banknote className="size-4" aria-hidden />}
+                label="Broker charges"
+                open={chargeRows.filter((r) => r.status !== "paid").length}
+              />
+            ),
+          },
+        ]}
+        value={tab}
+        onChange={(value) => setTab(value as SettlementTab)}
+      >
+        {tab === "payouts" ? (
+          <FilterableTable
+            title="Carrier payouts"
+            subtitle="Amount owed per trip. Created automatically from allocations."
+            rows={payoutRows}
+            columns={payoutColumns}
+            getRowId={(r) => r.id}
+            searchText={(r) => [r.trip.carrier.name, r.trip.truckPlate]}
+            searchPlaceholder="Search carrier or plate…"
+            noun="payouts"
+            loading={payouts.isLoading}
+            emptyMessage="No payouts yet"
+          />
+        ) : (
+          <FilterableTable
+            title="Broker charges"
+            subtitle="Cost share + platform fee owed by brokers."
+            rows={chargeRows}
+            columns={chargeColumns}
+            getRowId={(r) => r.id}
+            searchText={(r) => [r.broker.name, r.allocation.load.referenceNo]}
+            searchPlaceholder="Search broker or load…"
+            noun="charges"
+            loading={charges.isLoading}
+            emptyMessage="No charges yet"
+          />
+        )}
+      </Tabs>
 
       <RecordPaymentModal target={target} onClose={() => setTarget(null)} />
     </div>

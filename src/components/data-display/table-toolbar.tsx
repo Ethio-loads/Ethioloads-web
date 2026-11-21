@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Input } from "@/components/ui/input";
+import { Search } from "lucide-react";
 
 type TableToolbarProps = {
   search?: string;
@@ -22,14 +22,17 @@ export function TableToolbar({
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
         {onSearchChange && (
-          <Input
-            type="search"
-            className="w-full sm:max-w-xs"
-            placeholder={searchPlaceholder}
-            aria-label={searchPlaceholder}
-            value={search}
-            onChange={(e) => onSearchChange(e.target.value)}
-          />
+          <label className="input w-full rounded-full sm:max-w-xs">
+            <Search className="size-4 shrink-0 opacity-50" aria-hidden />
+            <input
+              type="search"
+              className="grow"
+              placeholder={searchPlaceholder}
+              aria-label={searchPlaceholder}
+              value={search}
+              onChange={(e) => onSearchChange(e.target.value)}
+            />
+          </label>
         )}
         {filters}
       </div>

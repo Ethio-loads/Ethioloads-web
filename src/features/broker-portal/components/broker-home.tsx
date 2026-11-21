@@ -8,7 +8,6 @@ import { ListItem } from "@/components/data-display/list-item";
 import { StatCard } from "@/components/data-display/stat-card";
 import { StatusBadge } from "@/components/data-display/status-badge";
 import { Card } from "@/components/ui/card";
-import { useCurrentUser } from "@/features/auth/session";
 import { LoadDetail } from "@/features/loads/components/load-detail";
 import { useLoads } from "@/features/loads/hooks";
 import type { Load } from "@/features/loads/types";
@@ -22,18 +21,10 @@ const LIST_LIMIT = 5;
 const lane = (l: Load) => `${l.lane.originCity} → ${l.lane.destinationCity}`;
 const weight = (loads: Load[]) => loads.reduce((n, l) => n + Number(l.weightQuintal), 0);
 
-function greeting() {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
-}
-
 type ActionItem = { load: Load; title: ReactNode; subtitle: string; tone: "warning" | "info" };
 
 /** A9 broker homepage: what needs doing now, built only from live API data. */
 export function BrokerHome() {
-  const user = useCurrentUser();
   const market = useLoads("market");
   const mine = useLoads("mine");
   const quoted = useQuotedLoads();
@@ -88,33 +79,31 @@ export function BrokerHome() {
 
   const loading = market.isLoading || mine.isLoading || quoted.isLoading;
   const errors = [market, mine, quoted].filter((q) => q.isError);
-  const firstName = user?.name.split(" ")[0];
 
+  // The greeting and "what needs your attention" line are in the shell header.
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-base-content/70">
-        {greeting()}
-        {firstName && `, ${firstName}`}. Here&apos;s what needs your attention.
-      </p>
-
       {errors.map((q, i) => (
         <p key={i} role="alert" className="alert alert-error alert-soft">
           {getErrorMessage(q.error)}
         </p>
       ))}
 
+      {/* Most urgent first, filled in the brand color: a shipper waiting on a
+          reply can go to another broker. */}
       <section aria-label="Summary" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+        <StatCard
+          highlight
+          label="Your turn to reply"
+          value={quoted.data ? yourTurn.length : "—"}
+          icon={<MessageSquareQuote className="size-5" aria-hidden />}
+          hint={`${waiting.length} waiting for the shipper`}
+        />
         <StatCard
           label="Open in marketplace"
           value={market.data?.total ?? "—"}
           icon={<Store className="size-5" aria-hidden />}
           hint={`${marketLoads.filter((l) => l.status === "posted").length} without any quote`}
-        />
-        <StatCard
-          label="Your turn to reply"
-          value={quoted.data ? yourTurn.length : "—"}
-          icon={<MessageSquareQuote className="size-5" aria-hidden />}
-          hint={`${waiting.length} waiting for the shipper`}
         />
         <StatCard
           label="Booked, needs a trip"
@@ -130,39 +119,68 @@ export function BrokerHome() {
         />
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-3">
-        <Card
-          className="xl:col-span-2"
-          title="Needs your action"
-          subtitle="Replies, loads to put on a trip, and trips that didn't leave"
-        >
-          {loading ? (
-            <p className="text-sm text-base-content/60">Loading…</p>
-          ) : actions.length === 0 ? (
-            <EmptyState
-              title="You're all caught up"
-              description="New counters and booked loads will show up here."
-              icon={<PackageCheck className="size-6 text-success" aria-hidden />}
-            />
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {actions.map((a) => (
-                <li key={`${a.load.id}-${a.tone}`}>
-                  <ListItem
-                    title={a.title}
-                    subtitle={a.subtitle}
-                    icon={
-                      <span className={`size-2.5 rounded-full ${a.tone === "warning" ? "bg-warning" : "bg-info"}`} />
-                    }
-                    onClick={() => setSelectedId(a.load.id)}
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+      {/* Work on the left; the marketplace feed down the right side */}
+      <div className="grid items-start gap-5 lg:grid-cols-12">
+        <div className="flex min-w-0 flex-col gap-5 lg:col-span-8">
+          <Card
+            title="Needs your action"
+            subtitle="Replies, loads to put on a trip, and trips that didn't leave"
+          >
+            {loading ? (
+              <p className="text-sm text-base-content/60">Loading…</p>
+            ) : actions.length === 0 ? (
+              <EmptyState
+                title="You're all caught up"
+                description="New counters and booked loads will show up here."
+                icon={<PackageCheck className="size-6 text-success" aria-hidden />}
+              />
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {actions.map((a) => (
+                  <li key={`${a.load.id}-${a.tone}`}>
+                    <ListItem
+                      title={a.title}
+                      subtitle={a.subtitle}
+                      icon={
+                        <span className={`size-2.5 rounded-full ${a.tone === "warning" ? "bg-warning" : "bg-info"}`} />
+                      }
+                      onClick={() => setSelectedId(a.load.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+  
+          <Card title="My active loads" subtitle="Won loads, from booked to delivered" actions={<SeeAll href="/broker/loads" />}>
+            {mine.isLoading ? (
+              <p className="text-sm text-base-content/60">Loading…</p>
+            ) : active.length === 0 ? (
+              <p className="text-sm text-base-content/50">
+                No active loads. Win one in the <Link href="/broker/marketplace" className="link">marketplace</Link>.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {active.slice(0, LIST_LIMIT).map((l) => (
+                  <li key={l.id}>
+                    <ListItem
+                      title={lane(l)}
+                      subtitle={`${l.referenceNo} · ${l.trip?.truckPlate ? `Truck ${l.trip.truckPlate}` : "Not on a trip"}`}
+                      trailing={<StatusBadge status={l.status} />}
+                      onClick={() => setSelectedId(l.id)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
 
-        <Card title="New in marketplace" actions={<SeeAll href="/broker/marketplace" />}>
+        <Card
+          className="lg:col-span-4"
+          title="New in marketplace"
+          actions={<SeeAll href="/broker/marketplace" />}
+        >
           {market.isLoading ? (
             <p className="text-sm text-base-content/60">Loading…</p>
           ) : marketLoads.length === 0 ? (
@@ -183,29 +201,6 @@ export function BrokerHome() {
         </Card>
       </div>
 
-      <Card title="My active loads" subtitle="Won loads, from booked to delivered" actions={<SeeAll href="/broker/loads" />}>
-        {mine.isLoading ? (
-          <p className="text-sm text-base-content/60">Loading…</p>
-        ) : active.length === 0 ? (
-          <p className="text-sm text-base-content/50">
-            No active loads. Win one in the <Link href="/broker/marketplace" className="link">marketplace</Link>.
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {active.slice(0, LIST_LIMIT).map((l) => (
-              <li key={l.id}>
-                <ListItem
-                  title={lane(l)}
-                  subtitle={`${l.referenceNo} · ${l.trip?.truckPlate ? `Truck ${l.trip.truckPlate}` : "Not on a trip"}`}
-                  trailing={<StatusBadge status={l.status} />}
-                  onClick={() => setSelectedId(l.id)}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-
       <LoadDetail loadId={selectedId} onClose={() => setSelectedId(null)} />
     </div>
   );
@@ -213,7 +208,7 @@ export function BrokerHome() {
 
 function SeeAll({ href }: { href: string }) {
   return (
-    <Link href={href} className="btn btn-ghost btn-sm">
+    <Link href={href} className="btn btn-sm rounded-full">
       See all
       <ArrowRight className="size-4" aria-hidden />
     </Link>

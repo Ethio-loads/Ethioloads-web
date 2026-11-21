@@ -1,8 +1,10 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { Bell, ChevronDown, LogOut, Menu, Search, User } from "lucide-react";
+import { Bell, ChevronDown, LogOut, Menu, Settings, User } from "lucide-react";
+import Link from "next/link";
 import { setMobileSidebarOpen, useMobileSidebarOpen } from "@/components/layout/sidebar";
+import { greetingTitle, useGreeting } from "@/components/layout/use-greeting";
 import { isNavItemActive, navItems } from "@/config/navigation";
 import { clearSession, useCurrentUser } from "@/features/auth/session";
 
@@ -15,9 +17,17 @@ export function Navbar({ notificationCount = 0 }: NavbarProps) {
   const router = useRouter();
   const user = useCurrentUser();
   const menuOpen = useMobileSidebarOpen();
+  const greeting = useGreeting();
+
+  const item = navItems.find((navItem) => isNavItemActive(navItem, pathname));
+  const onSettings = pathname.startsWith("/settings");
+
   const title =
-    navItems.find((item) => isNavItemActive(item, pathname))?.title ??
-    (pathname.startsWith("/settings") ? "Settings" : "Ethio Load");
+    item?.href === "/dashboard"
+      ? greetingTitle(greeting, user?.name)
+      : (item?.title ?? (onSettings ? "Settings" : "Ethio Load"));
+  const description =
+    item?.description ?? (onSettings ? "Platform, appearance and account preferences." : undefined);
 
   function logout() {
     clearSession();
@@ -25,7 +35,7 @@ export function Navbar({ notificationCount = 0 }: NavbarProps) {
   }
 
   return (
-    <header className="flex items-center gap-2 px-4 pt-4 pb-2 sm:gap-4 sm:px-6 sm:pt-6">
+    <header className="flex items-center gap-2 px-4 pt-4 pb-3 sm:gap-4 sm:px-6 sm:pt-6 sm:pb-5">
       <button
         type="button"
         className="btn btn-circle shrink-0 border-none bg-base-100 md:hidden"
@@ -37,29 +47,44 @@ export function Navbar({ notificationCount = 0 }: NavbarProps) {
         <Menu className="size-5" aria-hidden />
       </button>
 
-      <h1 className="mr-auto min-w-0 truncate text-xl font-semibold tracking-tight sm:text-2xl lg:text-3xl">
-        {title}
-      </h1>
-
-      <button
-        type="button"
-        className="btn btn-circle shrink-0 border-none bg-base-100 indicator"
-        aria-label={`Notifications${notificationCount ? ` (${notificationCount} new)` : ""}`}
-      >
-        {notificationCount > 0 && (
-          <span className="indicator-item badge badge-xs badge-success">
-            {notificationCount}
-          </span>
+      <div className="mr-auto min-w-0">
+        <h1 className="truncate text-xl font-semibold tracking-tight sm:text-2xl lg:text-3xl">
+          {title}
+        </h1>
+        {description && (
+          <p className="mt-0.5 hidden truncate text-sm text-base-content/60 sm:block">
+            {description}
+          </p>
         )}
-        <Bell className="size-5" aria-hidden />
-      </button>
+      </div>
+
+      {/* Icon group in one pill, like the account chip next to it */}
+      <div className="flex shrink-0 items-center gap-1 rounded-full bg-base-100 p-1">
+        <Link
+          href="/settings"
+          className="btn btn-ghost btn-circle btn-sm hidden sm:inline-flex"
+          aria-label="Settings"
+        >
+          <Settings className="size-4.5" aria-hidden />
+        </Link>
+        <button
+          type="button"
+          className="btn btn-ghost btn-circle btn-sm indicator"
+          aria-label={`Notifications${notificationCount ? ` (${notificationCount} new)` : ""}`}
+        >
+          {notificationCount > 0 && (
+            <span className="indicator-item badge badge-xs badge-primary">{notificationCount}</span>
+          )}
+          <Bell className="size-4.5" aria-hidden />
+        </button>
+      </div>
 
       <div className="group dropdown dropdown-end">
         <div
           tabIndex={0}
           role="button"
           aria-label="Account menu"
-          className="flex cursor-pointer items-center gap-3 rounded-full bg-base-100 py-1.5 pr-3 pl-1.5 shadow-sm transition-shadow hover:shadow-md"
+          className="flex cursor-pointer items-center gap-3 rounded-full bg-base-100 py-1 pr-3 pl-1 transition-colors hover:bg-base-100/70"
         >
           <UserIcon />
           <span className="hidden flex-col leading-tight sm:flex">
