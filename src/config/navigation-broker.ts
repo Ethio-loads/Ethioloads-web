@@ -1,19 +1,10 @@
-import { House, MessageSquareQuote, Package, Store, type LucideIcon } from "lucide-react";
+import { House, MessageSquareQuote, Package, Store } from "lucide-react";
+import { isPortalNavItemActive, type PortalNavItem, type PortalPage } from "./navigation-portal";
 
 // A9 broker portal menu. Separate from config/navigation.ts (the admin
 // console's menu), which the broker portal never reads.
 
-export type BrokerNavItem = {
-  href: string;
-  label: string;
-  /** Shorter label for the phone bottom tab bar */
-  shortLabel: string;
-  icon: LucideIcon;
-  /** Heading shown at the top of this page (Home shows a greeting instead) */
-  title: string;
-  /** One line under the heading */
-  description: string;
-};
+export type BrokerNavItem = PortalNavItem;
 
 export const BROKER_HOME = "/broker";
 
@@ -53,14 +44,12 @@ export const brokerNavItems: BrokerNavItem[] = [
 ];
 
 /** Not in the menu: opened from the gear icon / account menu in the top bar. */
-export const brokerSettingsPage = {
+export const brokerSettingsPage: PortalPage = {
   href: "/broker/settings",
   title: "Settings",
   description: "Your display preferences, account details and password.",
 };
 
 export function isBrokerNavItemActive(item: BrokerNavItem, pathname: string) {
-  // Home is a prefix of every other item, so it only matches exactly.
-  if (item.href === BROKER_HOME) return pathname === BROKER_HOME;
-  return pathname === item.href || pathname.startsWith(`${item.href}/`);
+  return isPortalNavItemActive(item, pathname, BROKER_HOME);
 }

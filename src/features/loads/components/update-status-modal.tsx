@@ -10,9 +10,15 @@ import { getErrorMessage } from "@/lib/api-client";
 import { useUpdateLoadStatus } from "../hooks";
 import type { Load, LoadStatus } from "../types";
 
+/**
+ * What the modal needs from a load. A full Load fits; the carrier portal,
+ * which has no load view, passes a trip allocation's load instead.
+ */
+export type StatusTarget = Pick<Load, "id" | "referenceNo" | "status" | "nextStatuses">;
+
 type UpdateStatusModalProps = {
   /** null = closed */
-  load: Load | null;
+  load: StatusTarget | null;
   onClose: () => void;
 };
 
@@ -24,9 +30,10 @@ const label = (status: LoadStatus) => status.replace(/_/g, " ");
 const WITH_LOCATION = new Set<LoadStatus>(["picked_up", "in_transit", "delivered"]);
 
 /**
- * A7: move a load to its next status by hand. Only the statuses the backend
- * listed in load.nextStatuses are offered — the backend owns the transitions
- * table and re-checks on submit, so nothing here decides what's allowed.
+ * A7: move a load to its next status by hand. Only the statuses in
+ * load.nextStatuses are offered (listed by the backend on GET /loads/:id) —
+ * the backend owns the transitions table and re-checks on submit, so nothing
+ * here decides what's allowed.
  */
 export function UpdateStatusModal({ load, onClose }: UpdateStatusModalProps) {
   const { toast } = useToast();
