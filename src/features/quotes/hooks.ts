@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { acceptQuote, counterQuote, createQuote, listLoadQuotes } from "./api";
 import type { QuoteAmountInput } from "./types";
 
-const quotesKey = (loadId: string | null) => ["quotes", loadId] as const;
+/** Exported so lists that fetch several loads' quotes share this cache. */
+export const quotesKey = (loadId: string | null) => ["quotes", loadId] as const;
 
 // Same root key as features/loads/hooks.ts: invalidating it refreshes the
 // loads list and every load detail (status, quoteCount, broker, sellRate).

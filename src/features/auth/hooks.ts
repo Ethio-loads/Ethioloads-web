@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { registerBroker as registerBrokerApi,verifyBrokerOtp as verifyBrokerOtpApi, login as loginApi, me as meApi, changePassword as changePasswordApi } from "./api";
+import { homeFor } from "@/config/navigation-portal";
 import { clearSession, saveSession } from "./session";
 import type { LoginInput } from "./schemas";
 
@@ -20,8 +21,8 @@ export function useLogin() {
     },
     onSuccess: (data) => {
       saveSession({ token: data.token, user: data.user });
-      // A9: brokers have their own portal; everyone else gets the console.
-      router.push(data.user.role === "broker" ? "/broker" : "/dashboard");
+      // Brokers, shippers and carriers have their own portals; staff get the console.
+      router.push(homeFor(data.user.role));
     },
     onError: () => {
       clearSession();

@@ -11,6 +11,8 @@ type DispatchDialogProps = {
   /** null = closed */
   trip: Trip | null;
   onClose: () => void;
+  /** false: leave out the carrier payout figures (carrier portal, for now) */
+  showPayout?: boolean;
 };
 
 /**
@@ -19,7 +21,7 @@ type DispatchDialogProps = {
  * figures shown here are the trip's current ones, and the toast reports the
  * payout the backend actually created.
  */
-export function DispatchDialog({ trip, onClose }: DispatchDialogProps) {
+export function DispatchDialog({ trip, onClose, showPayout = true }: DispatchDialogProps) {
   const { toast } = useToast();
   const dispatch = useDispatchTrip();
 
@@ -33,7 +35,7 @@ export function DispatchDialog({ trip, onClose }: DispatchDialogProps) {
     dispatch.mutate(trip.id, {
       onSuccess: (updated) => {
         toast(
-          updated.payout
+          showPayout && updated.payout
             ? `Trip #${updated.id} dispatched — carrier payout ${formatETB(Number(updated.payout.amount))}`
             : `Trip #${updated.id} dispatched`,
           "success",
@@ -61,7 +63,7 @@ export function DispatchDialog({ trip, onClose }: DispatchDialogProps) {
               {formatQ(Number(trip.capacity.used))} of {formatQ(Number(trip.capacity.total))}).
             </p>
             <ul className="list-inside list-disc text-base-content/70">
-              {trip.costShareTotal !== undefined && (
+              {showPayout && trip.costShareTotal !== undefined && (
                 <li>
                   A carrier payout of <strong>{formatETB(Number(trip.costShareTotal))}</strong> is
                   created for settlement.
