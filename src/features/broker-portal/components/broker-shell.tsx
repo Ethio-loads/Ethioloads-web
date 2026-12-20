@@ -7,7 +7,11 @@ import { BROKER_HOME, brokerNavItems, brokerSettingsPage } from "@/config/naviga
 import { useCurrentUser } from "@/features/auth/session";
 import { PortalShell } from "@/features/portal/components/portal-shell";
 
-/** A9 broker portal frame: the shared portal shell plus the broker's status. */
+/**
+ * A9 broker portal frame: the shared portal shell plus the broker's status.
+ * Brokers get the admin-style left rail from md up (more pages than the other
+ * portals); phones keep the bottom tab bar.
+ */
 export function BrokerShell({ children }: { children: ReactNode }) {
   const user = useCurrentUser();
   const status = user?.profile?.kind === "broker" ? user.profile.status : null;
@@ -15,6 +19,7 @@ export function BrokerShell({ children }: { children: ReactNode }) {
   return (
     <PortalShell
       roleLabel="Broker"
+      nav="sidebar"
       home={BROKER_HOME}
       navItems={brokerNavItems}
       settingsPage={brokerSettingsPage}

@@ -9,6 +9,7 @@ import { StatCard } from "@/components/data-display/stat-card";
 import { StatusBadge } from "@/components/data-display/status-badge";
 import { Card } from "@/components/ui/card";
 import { useTrips } from "@/features/trips/hooks";
+import { useCarrierQuotes } from "@/features/carrier-quotes/hooks";
 import { addDays, addisToday, dayOf } from "@/features/trips/schemas";
 import type { Trip } from "@/features/trips/types";
 import { getErrorMessage } from "@/lib/api-client";
@@ -36,6 +37,7 @@ type ActionItem = { trip: Trip; title: ReactNode; subtitle: string; tone: "warni
 /** Carrier homepage: what to dispatch or report on now, from live API data only. */
 export function CarrierHome() {
   const trips = useTrips();
+  const offers = useCarrierQuotes({ status: "offered" });
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const today = addisToday();
@@ -48,9 +50,23 @@ export function CarrierHome() {
 
   const ref = (t: Trip) => <span className="font-mono text-xs">Trip #{t.id}</span>;
 
-  // Most urgent first: a truck that should have left, then today's departures,
-  // then loads on the road waiting for a status update.
+  // Broker offers waiting for this carrier's answer (they expire).
+  const offersByTrip = new Map<string, number>();
+  for (const q of offers.data ?? []) {
+    if (q.direction === "broker_to_carrier") offersByTrip.set(q.tripId, (offersByTrip.get(q.tripId) ?? 0) + 1);
+  }
+
+  // Most urgent first: broker offers (they expire), a truck that should have
+  // left, then today's departures, then loads on the road waiting for an update.
   const actions: ActionItem[] = [
+    ...loading
+      .filter((t) => offersByTrip.has(t.id))
+      .map((t) => ({
+        trip: t,
+        title: <>{ref(t)} · {plural(offersByTrip.get(t.id)!, "broker offer")} waiting</>,
+        subtitle: `${tripLane(t)} · accept, counter or decline before they expire`,
+        tone: "warning" as const,
+      })),
     ...loading
       .filter((t) => departurePassed(t, today))
       .map((t) => ({
@@ -134,8 +150,8 @@ export function CarrierHome() {
               />
             ) : (
               <ul className="flex flex-col gap-2">
-                {actions.map((a) => (
-                  <li key={`${a.trip.id}-${a.tone}`}>
+                {actions.map((a, i) => (
+                  <li key={`${a.trip.id}-${i}`}>
                     <ListItem
                       title={a.title}
                       subtitle={a.subtitle}
