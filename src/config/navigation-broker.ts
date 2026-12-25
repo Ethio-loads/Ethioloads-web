@@ -1,4 +1,4 @@
-import { House, MessageSquareQuote, Package, Store } from "lucide-react";
+import { House, MessageSquareQuote, Package, Store, Truck } from "lucide-react";
 import { isPortalNavItemActive, type PortalNavItem, type PortalPage } from "./navigation-portal";
 
 // A9 broker portal menu. Separate from config/navigation.ts (the admin
@@ -24,6 +24,14 @@ export const brokerNavItems: BrokerNavItem[] = [
     icon: Store,
     title: "Marketplace",
     description: "Loads open for quotes from every broker.",
+  },
+  {
+    href: "/broker/trips",
+    label: "Open trips",
+    shortLabel: "Trips",
+    icon: Truck,
+    title: "Open trips",
+    description: "Trucks with space, and who drives them.",
   },
   {
     href: "/broker/quotes",

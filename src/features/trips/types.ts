@@ -2,7 +2,8 @@
 // by role (src/modules/trips/dto.ts), so role-specific fields are optional:
 //  - staff:   everything
 //  - carrier: own trips; no broker, platform fee or sell rate
-//  - broker:  no carrier, truck plate or carrier payout; only own allocations
+//  - broker:  carrier name and truck plate; the carrier's phone only once they
+//             have a deal on the trip; no carrier payout; only own allocations
 // Decimals and ids arrive as strings.
 
 export type TripStatus =
@@ -18,6 +19,16 @@ export type PartyRef = {
   id: string;
   name: string;
   phone: string;
+};
+
+/**
+ * The trip's carrier. Staff always get the phone; a broker gets it only once
+ * they have a deal on the trip (a load on it, or an accepted carrier quote).
+ */
+export type TripCarrier = {
+  id: string;
+  name: string;
+  phone?: string;
 };
 
 export type TripLane = {
@@ -80,10 +91,10 @@ export type Trip = {
   lane: TripLane;
   capacity: TripCapacity;
   allocations: TripAllocation[];
-  /** Staff and carrier */
+  /** Staff, carrier and broker */
   truckPlate?: string;
-  /** Staff only */
-  carrier?: PartyRef;
+  /** Staff and broker (phone: see TripCarrier) */
+  carrier?: TripCarrier;
   /** Σ cost share — what the platform owes the carrier. Staff and carrier. */
   costShareTotal?: string;
   /** Staff and carrier; null until dispatched */

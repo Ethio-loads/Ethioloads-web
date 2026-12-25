@@ -21,7 +21,8 @@ function readExpanded() {
   }
 }
 
-function writeExpanded(value: boolean) {
+/** Shared with the role portals' rail (features/portal), so it is one preference per browser. */
+export function setSidebarExpanded(value: boolean) {
   try {
     localStorage.setItem(STORAGE_KEY, String(value));
   } catch {
@@ -35,7 +36,7 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-function useSidebarExpanded() {
+export function useSidebarExpanded() {
   // Collapsed on the server, then the saved value after hydration.
   return useSyncExternalStore(subscribe, readExpanded, () => false);
 }
@@ -67,9 +68,9 @@ function closeMobileSidebar() {
 // Rendered on <body> with fixed positioning so the scrolling menu can't clip it
 // (CSS tooltips live inside the scroll area and get cut off).
 
-type Tip = { label: string; top: number; left: number };
+export type Tip = { label: string; top: number; left: number };
 
-function RailTooltip({ tip }: { tip: Tip | null }) {
+export function RailTooltip({ tip }: { tip: Tip | null }) {
   if (!tip) return null;
   return createPortal(
     <div
@@ -98,7 +99,7 @@ type SidebarItemProps = {
 };
 
 /** On the collapsed desktop rail, hovering or focusing an item shows its label. */
-function SidebarItem({ label, onTip, className, children }: SidebarItemProps) {
+export function SidebarItem({ label, onTip, className, children }: SidebarItemProps) {
   if (!onTip) return <li className={className}>{children}</li>;
   return (
     <li
@@ -315,7 +316,7 @@ export function Sidebar() {
               aria-controls="app-sidebar"
               onClick={() => {
                 setTip(null);
-                writeExpanded(!expanded);
+                setSidebarExpanded(!expanded);
               }}
             >
               {expanded ? (

@@ -6,6 +6,10 @@ import { FillBar } from "@/components/data-display/table-cells";
 import { Modal } from "@/components/feedback/modal";
 import { useToast } from "@/components/feedback/toast";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { useCurrentUser } from "@/features/auth/session";
+import { rateError } from "@/features/carrier-quotes/components/carrier-quotes-panel";
+import { useCreateCarrierQuote } from "@/features/carrier-quotes/hooks";
 import { getErrorMessage } from "@/lib/api-client";
 import { formatDate, formatETB, formatQ } from "@/lib/format";
 import { useAllocateLoad, useOpenTripsOnLane } from "../hooks";
@@ -18,6 +22,8 @@ export type AllocatableLoad = {
   referenceNo: string;
   weightQuintal: string;
   lane: { id: string; originCity: string; destinationCity: string };
+  /** The shipper's agreed price, when known: used to show the broker's margin */
+  sellRate?: string | null;
 };
 
 type AllocateLoadModalProps = {
@@ -31,25 +37,69 @@ type AllocateLoadModalProps = {
  * one truck. The backend decides everything that matters — capacity (with the
  * trip row locked), cost share, platform fee and the broker charge — so this
  * only helps pick a trip and shows the backend's answer.
+ *
+ * Staff allocate at the trip's posted rate. A broker names a rate per
+ * quintal instead: at or above the posted rate the load goes straight on
+ * (instant book, paid at the posted rate); below it, the offer goes to the
+ * carrier, who can accept, counter or decline (see features/carrier-quotes).
  */
 export function AllocateLoadModal({ load, onClose }: AllocateLoadModalProps) {
   const { toast } = useToast();
+  const user = useCurrentUser();
+  const isBroker = user?.role === "broker";
   const trips = useOpenTripsOnLane(load?.lane.id ?? null);
   const allocate = useAllocateLoad();
+  const offer = useCreateCarrierQuote();
   const [tripId, setTripId] = useState<string | null>(null);
+  const [rate, setRate] = useState("");
 
   const weight = Number(load?.weightQuintal ?? 0);
   const today = addisToday();
   const fits = (t: Trip) => Number(t.capacity.remaining) >= weight;
+  const selected = trips.data?.find((t) => t.id === tripId) ?? null;
+  const posted = selected ? Number(selected.ratePerQuintal) : null;
+  const rateProblem = isBroker && selected ? rateError(rate) : null;
+  const atPosted = posted !== null && !rateProblem && Number(rate) >= posted;
+  // Instant book pays the posted rate, never more.
+  const payRate = posted === null || rateProblem ? null : atPosted ? posted : Number(rate);
+  const cost = payRate === null ? null : payRate * weight;
+  const margin = cost !== null && load?.sellRate ? Number(load.sellRate) - cost : null;
+  const pending = allocate.isPending || offer.isPending;
+  const mutationError = allocate.error ?? offer.error;
+
+  function pick(trip: Trip) {
+    setTripId(trip.id);
+    setRate(trip.ratePerQuintal);
+  }
 
   function close() {
     setTripId(null);
+    setRate("");
     allocate.reset();
+    offer.reset();
     onClose();
   }
 
   function submit() {
     if (!load || !tripId) return;
+    if (isBroker) {
+      if (rateProblem) return;
+      offer.mutate(
+        { tripId, loadId: load.id, ratePerQuintal: rate.trim() },
+        {
+          onSuccess: (result) => {
+            toast(
+              result.instantBooked
+                ? `${load.referenceNo} is on trip #${tripId} at the posted rate`
+                : `Offer of ${formatETB(Number(rate))} / q sent to the carrier of trip #${tripId}`,
+              "success",
+            );
+            close();
+          },
+        },
+      );
+      return;
+    }
     allocate.mutate(
       { tripId, loadId: load.id },
       {
@@ -77,11 +127,11 @@ export function AllocateLoadModal({ load, onClose }: AllocateLoadModalProps) {
       title={load && `Put ${load.referenceNo} on a trip`}
       actions={
         <>
-          <Button variant="ghost" onClick={close} disabled={allocate.isPending}>
+          <Button variant="ghost" onClick={close} disabled={pending}>
             Cancel
           </Button>
-          <Button onClick={submit} disabled={!tripId} loading={allocate.isPending}>
-            Allocate
+          <Button onClick={submit} disabled={!tripId || !!rateProblem} loading={pending}>
+            {!isBroker ? "Allocate" : atPosted ? "Book at posted rate" : "Send offer to carrier"}
           </Button>
         </>
       }
@@ -92,6 +142,8 @@ export function AllocateLoadModal({ load, onClose }: AllocateLoadModalProps) {
             Open trips on {load.lane.originCity} → {load.lane.destinationCity}. The whole load (
             {formatQ(weight)}) goes on one truck; your cost share is the carrier rate × quintals,
             plus the platform fee.
+            {isBroker &&
+              " Pay the posted rate to book now, or offer less and the carrier can accept, counter or decline."}
           </p>
 
           {trips.isLoading && <p className="text-sm text-base-content/60">Loading trips…</p>}
@@ -126,8 +178,8 @@ export function AllocateLoadModal({ load, onClose }: AllocateLoadModalProps) {
                         className="radio radio-sm radio-primary"
                         value={t.id}
                         checked={tripId === t.id}
-                        disabled={!ok || allocate.isPending}
-                        onChange={() => setTripId(t.id)}
+                        disabled={!ok || pending}
+                        onChange={() => pick(t)}
                       />
                       <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-[1fr_auto_10rem] sm:items-center">
                         <div>
@@ -138,8 +190,8 @@ export function AllocateLoadModal({ load, onClose }: AllocateLoadModalProps) {
                           <p className="text-xs text-base-content/50">
                             Departs {formatDate(t.departureDate)}
                             {departed && <span className="text-warning"> · date passed</span>}
-                            {(t.truckPlate || t.truckType) &&
-                              ` · ${[t.truckPlate, t.truckType].filter(Boolean).join(" · ")}`}
+                            {(t.carrier || t.truckPlate || t.truckType) &&
+                              ` · ${[t.carrier?.name, t.truckPlate, t.truckType].filter(Boolean).join(" · ")}`}
                           </p>
                         </div>
                         <p className="text-sm tabular-nums sm:text-right">
@@ -166,9 +218,41 @@ export function AllocateLoadModal({ load, onClose }: AllocateLoadModalProps) {
             </ul>
           )}
 
-          {allocate.isError && (
+          {isBroker && selected && (
+            <div className="flex flex-col gap-1 rounded-box border border-base-300 p-3">
+              <label className="flex flex-col gap-1">
+                <span className="text-xs text-base-content/60">
+                  Your rate for trip #{selected.id} (posted {formatETB(Number(selected.ratePerQuintal))} / q)
+                </span>
+                <Input
+                  inputMode="decimal"
+                  placeholder="ETB / q"
+                  value={rate}
+                  onChange={(e) => setRate(e.target.value)}
+                  invalid={rateProblem !== null}
+                  disabled={pending}
+                />
+              </label>
+              {rateProblem ? (
+                <span className="text-xs text-error">{rateProblem}</span>
+              ) : (
+                <span className="text-xs text-base-content/60 tabular-nums">
+                  {atPosted ? "Books now at the posted rate" : "Offer to the carrier"} · carrier cost{" "}
+                  {formatETB(cost ?? 0)}
+                  {margin !== null && (
+                    <span className={margin < 0 ? "text-error" : ""}>
+                      {" "}
+                      · your margin {formatETB(margin)} before platform fee
+                    </span>
+                  )}
+                </span>
+              )}
+            </div>
+          )}
+
+          {mutationError && (
             <p role="alert" className="alert alert-error alert-soft">
-              {getErrorMessage(allocate.error)}
+              {getErrorMessage(mutationError)}
             </p>
           )}
         </div>

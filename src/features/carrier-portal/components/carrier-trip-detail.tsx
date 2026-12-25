@@ -7,6 +7,7 @@ import { Modal } from "@/components/feedback/modal";
 import { Button } from "@/components/ui/button";
 import { UpdateStatusModal, type StatusTarget } from "@/features/loads/components/update-status-modal";
 import { DispatchDialog } from "@/features/trips/components/dispatch-dialog";
+import { CarrierQuotesPanel } from "@/features/carrier-quotes/components/carrier-quotes-panel";
 import { useTrip } from "@/features/trips/hooks";
 import type { Trip } from "@/features/trips/types";
 import { getErrorMessage } from "@/lib/api-client";
@@ -115,6 +116,17 @@ function TripBody({ trip, onUpdate }: { trip: Trip; onUpdate: (target: StatusTar
           </span>
         </DetailItem>
       </dl>
+
+      {/* Broker offers for space on this truck: accept, counter or decline. */}
+      <CarrierQuotesPanel
+        params={{ tripId: trip.id }}
+        title="Offers from brokers"
+        emptyMessage={
+          loading
+            ? `No offers yet. Brokers can book at your rate (${formatETB(Number(trip.ratePerQuintal))} / q) or offer you a price.`
+            : undefined
+        }
+      />
 
       <section>
         <h4 className="mb-2 text-sm font-medium">Loads on this truck ({trip.allocations.length})</h4>

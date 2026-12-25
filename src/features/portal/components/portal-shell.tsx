@@ -7,6 +7,7 @@ import { ChevronDown, LogOut, Settings, Truck, User } from "lucide-react";
 import { greetingTitle, useGreeting } from "@/components/layout/use-greeting";
 import { isPortalNavItemActive, type PortalNavItem, type PortalPage } from "@/config/navigation-portal";
 import { clearSession, useCurrentUser } from "@/features/auth/session";
+import { PortalSidebar } from "./portal-sidebar";
 
 export type PortalShellProps = {
   /** Shown under the brand and the user's name, e.g. "Broker" */
@@ -20,15 +21,21 @@ export type PortalShellProps = {
   banner?: ReactNode;
   /** Shown to the right of the page heading on every page, e.g. "Post a load" */
   headerAction?: ReactNode;
+  /**
+   * Where the menu sits from md up: "topbar" (default) is the centred pill tab
+   * bar; "sidebar" is a left rail like the admin console's. Phones always get
+   * the floating bottom tab bar.
+   */
+  nav?: "topbar" | "sidebar";
   children: ReactNode;
 };
 
 /**
- * Frame shared by the role portals (broker, shipper, carrier). With only a few
- * pages, the menu is a pill tab bar in the top bar from md up, and a floating
- * bottom tab bar on phones (portal users sign in by phone, so many will use
- * one). Under it, the page heading: a greeting on Home, the page title
- * elsewhere. Independent of the admin console's Sidebar/Navbar.
+ * Frame shared by the role portals (broker, shipper, carrier). From md up the
+ * menu is either a pill tab bar in the top bar or, with nav="sidebar", a left
+ * rail (PortalSidebar); on phones it is always a floating bottom tab bar
+ * (portal users sign in by phone, so many will use one). The page heading is a
+ * greeting on Home and the page title elsewhere.
  */
 export function PortalShell({
   roleLabel,
@@ -38,6 +45,7 @@ export function PortalShell({
   accountExtra,
   banner,
   headerAction,
+  nav = "topbar",
   children,
 }: PortalShellProps) {
   const pathname = usePathname();
@@ -48,6 +56,58 @@ export function PortalShell({
     navItems.find(isActive) ?? (pathname.startsWith(settingsPage.href) ? settingsPage : undefined);
 
   const title = item?.href === home ? greetingTitle(greeting, user?.name) : (item?.title ?? "Ethio Load");
+  const onSettings = pathname.startsWith(settingsPage.href);
+
+  const heading = (
+    <>
+      <div className="min-w-0">
+        <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
+        {item?.description && <p className="mt-1 text-sm text-base-content/60">{item.description}</p>}
+      </div>
+      {headerAction && <div className="shrink-0">{headerAction}</div>}
+    </>
+  );
+  const account = (
+    <AccountArea
+      roleLabel={roleLabel}
+      settingsPage={settingsPage}
+      onSettings={onSettings}
+      accountExtra={accountExtra}
+    />
+  );
+
+  if (nav === "sidebar") {
+    return (
+      <div className="flex min-h-screen flex-1 bg-base-200">
+        <PortalSidebar
+          roleLabel={roleLabel}
+          home={home}
+          navItems={navItems}
+          settingsPage={settingsPage}
+          isActive={isActive}
+          onSettings={onSettings}
+        />
+        <div className="flex min-w-0 flex-1 flex-col">
+          {/* Phones: brand + account, the heading wraps onto its own row.
+              md up: the rail carries the brand, so heading and account share one row. */}
+          <header className="flex flex-wrap items-center gap-x-3 gap-y-5 px-4 pt-4 pb-4 sm:gap-y-7 sm:px-6 sm:pt-5 sm:pb-5 md:flex-nowrap md:items-end md:pt-6">
+            <div className="min-w-0 md:hidden">
+              <Brand home={home} roleLabel={roleLabel} />
+            </div>
+            <div className="order-last flex basis-full items-end justify-between gap-3 md:order-none md:min-w-0 md:flex-1 md:basis-auto">
+              {heading}
+            </div>
+            <div className="ml-auto md:ml-0">{account}</div>
+          </header>
+
+          {banner}
+          {/* Bottom padding keeps content clear of the floating phone tab bar. */}
+          <main className="flex-1 px-4 pb-28 sm:px-6 md:pb-6">{children}</main>
+          <BottomTabs label={roleLabel} items={navItems} isActive={isActive} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen flex-1 flex-col bg-base-200">
@@ -57,20 +117,11 @@ export function PortalShell({
           <Brand home={home} roleLabel={roleLabel} />
         </div>
         <TopNav label={roleLabel} items={navItems} isActive={isActive} />
-        <AccountArea
-          roleLabel={roleLabel}
-          settingsPage={settingsPage}
-          onSettings={pathname.startsWith(settingsPage.href)}
-          accountExtra={accountExtra}
-        />
+        {account}
       </header>
 
       <div className="flex items-end justify-between gap-3 px-4 pt-5 pb-4 sm:px-6 sm:pt-7 sm:pb-5">
-        <div className="min-w-0">
-          <h1 className="truncate text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
-          {item?.description && <p className="mt-1 text-sm text-base-content/60">{item.description}</p>}
-        </div>
-        {headerAction && <div className="shrink-0">{headerAction}</div>}
+        {heading}
       </div>
 
       {banner}

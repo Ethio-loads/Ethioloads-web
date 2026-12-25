@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useOpenTripsOnLane } from "@/features/trips/hooks";
+import { addisToday, dayOf } from "@/features/trips/schemas";
 import { StatusBadge } from "@/components/data-display/status-badge";
 import { ConfirmDialog } from "@/components/feedback/confirm-dialog";
 import { useToast } from "@/components/feedback/toast";
@@ -9,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { useCurrentUser } from "@/features/auth/session";
 import type { Load } from "@/features/loads/types";
 import { getErrorMessage } from "@/lib/api-client";
-import { formatDateTime, formatETB } from "@/lib/format";
+import { formatDate, formatDateTime, formatETB, formatQ } from "@/lib/format";
 import { groupQuoteChains } from "../chains";
 import { useAcceptQuote, useCounterQuote, useCreateQuote, useLoadQuotes } from "../hooks";
 import type { Quote, QuoteChain } from "../types";
@@ -63,7 +65,7 @@ export function QuotesPanel({ load, onAccept }: QuotesPanelProps) {
           <p className="text-sm text-base-content/50">
             {isOpen ? "No quotes yet." : "No quotes on this load."}
           </p>
-          {isBroker && isOpen && <NewQuoteForm loadId={load.id} />}
+          {isBroker && isOpen && <NewQuoteForm load={load} />}
         </>
       )}
 
@@ -73,7 +75,7 @@ export function QuotesPanel({ load, onAccept }: QuotesPanelProps) {
             <li key={chain.brokerId}>
               <ChainCard
                 chain={chain}
-                loadId={load.id}
+                load={load}
                 isOpen={isOpen}
                 isBroker={isBroker}
                 isShipperSide={isShipperSide}
@@ -89,14 +91,14 @@ export function QuotesPanel({ load, onAccept }: QuotesPanelProps) {
 
 type ChainCardProps = {
   chain: QuoteChain;
-  loadId: string;
+  load: Load;
   isOpen: boolean;
   isBroker: boolean;
   isShipperSide: boolean;
   onAccept: () => void;
 };
 
-function ChainCard({ chain, loadId, isOpen, isBroker, isShipperSide, onAccept }: ChainCardProps) {
+function ChainCard({ chain, load, isOpen, isBroker, isShipperSide, onAccept }: ChainCardProps) {
   const [countering, setCountering] = useState(false);
   const { latest } = chain;
   const live = isOpen && latest.status === "offered";
@@ -140,8 +142,9 @@ function ChainCard({ chain, loadId, isOpen, isBroker, isShipperSide, onAccept }:
           )}
           {countering && (
             <CounterForm
-              loadId={loadId}
+              load={load}
               quote={latest}
+              isBroker={isBroker}
               onDone={() => setCountering(false)}
             />
           )}
@@ -189,9 +192,11 @@ type AmountFormProps = {
   pending: boolean;
   onSubmit: (amount: string) => void;
   onCancel?: () => void;
+  /** Shown under the input; gets the amount typed so far */
+  hint?: (amount: string) => ReactNode;
 };
 
-function AmountForm({ label, submitLabel, pending, onSubmit, onCancel }: AmountFormProps) {
+function AmountForm({ label, submitLabel, pending, onSubmit, onCancel, hint }: AmountFormProps) {
   const [value, setValue] = useState("");
   const [touched, setTouched] = useState(false);
   const error = amountError(value);
@@ -216,6 +221,7 @@ function AmountForm({ label, submitLabel, pending, onSubmit, onCancel }: AmountF
           autoFocus
         />
         {touched && error && <span className="text-xs text-error">{error}</span>}
+        {hint?.(value.trim())}
       </label>
       <div className="flex gap-2 pt-5">
         <Button size="sm" type="submit" loading={pending}>
@@ -231,9 +237,63 @@ function AmountForm({ label, submitLabel, pending, onSubmit, onCancel }: AmountF
   );
 }
 
-function CounterForm({ loadId, quote, onDone }: { loadId: string; quote: Quote; onDone: () => void }) {
+/**
+ * Option C guardrail: a broker may quote a shipper before lining up a truck,
+ * so show what trucks on this lane cost right now — the cheapest open trip
+ * with room for the whole load, at its posted rate — and the margin at the
+ * amount typed. Display only; nothing is reserved.
+ */
+function TruckCostHint({ load, amount }: { load: Pick<Load, "weightQuintal" | "lane">; amount: string }) {
+  const trips = useOpenTripsOnLane(load.lane.id);
+  const weight = Number(load.weightQuintal);
+  const cheapest = (trips.data ?? [])
+    .filter((t) => Number(t.capacity.remaining) >= weight && dayOf(t.departureDate) >= addisToday())
+    .sort((a, b) => Number(a.ratePerQuintal) - Number(b.ratePerQuintal))[0];
+
+  if (trips.isLoading) return <span className="text-xs text-base-content/50">Checking trucks on this lane…</span>;
+  if (!cheapest) {
+    return (
+      <span className="text-xs text-warning">
+        No open truck on this lane has {formatQ(weight)} free right now. You would need to find one after winning.
+      </span>
+    );
+  }
+  const cost = Number(cheapest.ratePerQuintal) * weight;
+  const margin = amountError(amount) === null ? Number(amount) - cost : null;
+  return (
+    <span className="text-xs text-base-content/60 tabular-nums">
+      Cheapest truck with space: {formatETB(Number(cheapest.ratePerQuintal))} / q (trip #{cheapest.id}, departs{" "}
+      {formatDate(cheapest.departureDate)}) = {formatETB(cost)}
+      {margin !== null && (
+        <span className={margin < 0 ? "font-medium text-error" : ""}>
+          {" "}
+          · margin {formatETB(margin)}
+          {margin < 0 && " — below the truck cost"}
+        </span>
+      )}
+    </span>
+  );
+}
+
+const truckCostHint = (load: Pick<Load, "weightQuintal" | "lane">) =>
+  function TruckCostHintFor(amount: string) {
+    return <TruckCostHint load={load} amount={amount} />;
+  };
+
+function CounterForm({
+  load,
+  quote,
+  isBroker,
+  onDone,
+}: {
+  load: Load;
+  quote: Quote;
+  isBroker: boolean;
+  onDone: () => void;
+}) {
   const { toast } = useToast();
-  const counter = useCounterQuote(loadId);
+  const counter = useCounterQuote(load.id);
+  const hint = isBroker ? truckCostHint(load) : undefined;
 
   return (
     <AmountForm
@@ -241,6 +301,7 @@ function CounterForm({ loadId, quote, onDone }: { loadId: string; quote: Quote; 
       submitLabel="Send counter"
       pending={counter.isPending}
       onCancel={onDone}
+      hint={hint}
       onSubmit={(amount) =>
         counter.mutate(
           { quoteId: quote.id, amount },
@@ -257,9 +318,10 @@ function CounterForm({ loadId, quote, onDone }: { loadId: string; quote: Quote; 
   );
 }
 
-function NewQuoteForm({ loadId }: { loadId: string }) {
+function NewQuoteForm({ load }: { load: Load }) {
   const { toast } = useToast();
-  const create = useCreateQuote(loadId);
+  const create = useCreateQuote(load.id);
+  const hint = truckCostHint(load);
 
   return (
     <div className="mt-3">
@@ -267,6 +329,7 @@ function NewQuoteForm({ loadId }: { loadId: string }) {
         label="Your price for this load"
         submitLabel="Submit quote"
         pending={create.isPending}
+        hint={hint}
         onSubmit={(amount) =>
           create.mutate(
             { amount },

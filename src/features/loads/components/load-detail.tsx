@@ -18,6 +18,7 @@ import { addisToday, dayOf } from "@/features/trips/schemas";
 import { Tabs } from "@/components/layout/tabs";
 import { hasRole, useCurrentUser } from "@/features/auth/session";
 import { CommsPanel } from "@/features/comms/components/comms-panel";
+import { CarrierQuotesPanel } from "@/features/carrier-quotes/components/carrier-quotes-panel";
 import { Button } from "@/components/ui/button";
 import { useLoad } from "../hooks";
 import type { Load } from "../types";
@@ -73,6 +74,7 @@ function tripActions(
             referenceNo: load.referenceNo,
             weightQuintal: load.weightQuintal,
             lane: load.lane,
+            sellRate: load.sellRate,
           })
       : null,
     pullOff,
@@ -117,6 +119,12 @@ export function LoadDetail({ loadId, onClose }: LoadDetailProps) {
       onAccept={setAccepting}
       onUpdateStatus={() => setUpdatingStatus(true)}
       tripActions={actions}
+      // A broker's own load comes in the full view (trip field present); a
+      // marketplace load has no trip field.
+      showCarrierQuotes={
+        hasRole(user, "admin", "agent", "dispatcher") ||
+        (user?.role === "broker" && load.trip !== undefined)
+      }
     />
   );
 
@@ -173,11 +181,14 @@ function LoadDetailBody({
   onAccept,
   onUpdateStatus,
   tripActions,
+  showCarrierQuotes,
 }: {
   load: Load;
   onAccept: (chain: QuoteChain) => void;
   onUpdateStatus: () => void;
   tripActions: TripActions;
+  /** Broker (own loads) and staff only: carrier rates are never shown to shippers */
+  showCarrierQuotes: boolean;
 }) {
   const history = [...(load.statusHistory ?? [])].reverse();
   // A7: the backend lists what this user may do now; no button when nothing.
@@ -297,6 +308,11 @@ function LoadDetailBody({
           <p className="text-sm text-base-content/50">Not allocated to a trip yet.</p>
         )}
       </section>
+      )}
+
+      {/* Broker ⇄ carrier negotiations for this load (broker and staff; hidden when none). */}
+      {showCarrierQuotes && load.broker !== null && (
+        <CarrierQuotesPanel params={{ loadId: load.id }} sellRate={load.sellRate} />
       )}
 
       {load.statusHistory !== undefined && (
